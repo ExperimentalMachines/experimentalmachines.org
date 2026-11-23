@@ -1,19 +1,22 @@
 import { KvExplainer } from "@/components/research/KvExplainer";
 import Go from "@/components/home/Go";
 import { link } from "@/components/home/ui";
-import { Bars, LoadRows, Shift, Tally, VerdictGrid } from "@/components/research/KvFigures";
+import { Bars, CountGrid, LoadRows, Shift, VerdictGrid } from "@/components/research/KvFigures";
 import Post, { Figure, Findings, More, Note, postMetadata, Row, Rows, Section, Table } from "@/components/research/Post";
 import {
+  attnBuffers,
   breakdown,
+  cacheBytes,
   cpu7900Span,
   cpuChangeSpan,
   cpuDirect,
   cpuDirectSpan,
   cpuDirectWorst,
+  cpuKlSpan,
   cpuMemory,
   cpuMemorySaved,
-  cpuNeedles,
   cpuQuality,
+  cpuRecall,
   cpuSpeed,
   depthLabel,
   depthSeries,
@@ -22,18 +25,21 @@ import {
   gb,
   gbLess,
   gbShown,
+  int8Share,
+  llama,
   prefillRate,
   crossPhone,
   gpuDirectSpan,
   gpuFiles,
-  gpuSavedSpan,
   gpuSpeedSpan,
   kv,
   kvLinks,
   pct,
   qwenSpeed32500,
   repeatPairs,
+  saved2kSpan,
   times,
+  windowGrowth,
 } from "@/lib/kv-cache";
 
 const href = "/research/kv-cache/";
@@ -55,6 +61,33 @@ const phoneSpan = (model: string) => {
   return `${Math.min(...xs)} to ${Math.max(...xs)}%`;
 };
 
+// The one clear move away from the original on the CPU: Llama 32.5k tokens in, as a share of the 32-bit file's distance.
+const llamaDeep = cpuQuality.find((q) => q.model === "Llama 3.2 1B" && q.depth === 32500)!;
+const llamaDeepPct = ((100 * llamaDeep.change) / llamaDeep.klA).toFixed(1);
+
+// The GPU files' prompt chunks: the default every published file has, and the study's smaller one for its 32k build.
+const CHUNK = 2048;
+const SMALL_CHUNK = 256;
+const bufGB = (chunk: number, window: number) => attnBuffers(chunk, window) / 1e9;
+const chunkNote = (window: string) => (window === "32k" ? `${SMALL_CHUNK}-token chunks` : null);
+// How many times the 8k file's buffers a published file at this window asks for.
+const bufTimes8k = (window: number) => bufGB(CHUNK, window) / bufGB(CHUNK, 8192);
+
+// GPU memory saved per file as the chart shows it (the difference of the rounded values), so the finding agrees with it.
+const gpuSavedShown = gpuFiles.map((f) => Number(gbLess(f.memory.gpuA!, f.memory.gpuB!)));
+const gpuSavedShownSpan = [Math.min(...gpuSavedShown), Math.max(...gpuSavedShown)] as const;
+
+// Llama's 8k GPU pair: the memory 16-bit mode saved, against the most that halving its 32-bit cache could save.
+const gpuLlama8k = gpuFiles.find((f) => f.model === "Llama 3.2 1B" && f.window === "8k")!;
+const gpuLlama8kSaved = gb(gpuLlama8k.memory.gpuA!) - gb(gpuLlama8k.memory.gpuB!);
+const llama8kCache = (cacheBytes["32-bit"] * 8192) / 1e9;
+
+// Recall questions asked per book at each depth, from Llama's three files (the same for every model).
+const perBook = cpuRecall[0].cells.map((n) => n!.of / n!.books);
+
+// Llama's short chat questions: how many first words the 8-bit file moved further from or closer to the original.
+const llamaApp = kv.cpu.app.find((a) => a.model === "Llama 3.2 1B")!;
+
 const findings = [
   {
     headline: "On the CPU, an 8-bit cache makes long chats much faster",
@@ -62,23 +95,23 @@ const findings = [
   },
   {
     headline: "It nudges the answers, not consistently for the worse",
-    line: "About 1 in 10 next-token picks change, but quality and recall moved in no consistent direction.",
+    line: `About 1 in 10 next-token picks change. Their distance from the original model, and their recall, mostly did not change. The one clear worsening: Llama 32.5k tokens in, ${llamaDeepPct}% further from the original (one book).`,
   },
   {
-    headline: "The GPU cannot use 8 bits; its 16-bit mode is faster and smaller",
-    line: `${range(gpuSpeedSpan, (x) => times(x))} faster and ${range(gpuSavedSpan, (x) => gbN(x))} GB smaller.`,
+    headline: "On the GPU, 16-bit mode is faster and smaller",
+    line: `${range(gpuSpeedSpan, (x) => times(x))} faster writing and ${range(gpuSavedShownSpan, (x) => x.toFixed(1))} GB less memory, much of it likely attention's working space.`,
   },
   {
-    headline: "But 16-bit broke Llama deep into a long text",
-    line: `At 32.5k tokens it answered ${breakdown.needles.b} of ${breakdown.needles.of} recall questions, against ${breakdown.needles.a} of ${breakdown.needles.of} with 32-bit.`,
+    headline: "But 16-bit mode broke Llama deep into a long text",
+    line: `At 32.5k tokens it answered ${breakdown.needles.b} of ${breakdown.needles.of} recall questions, against ${breakdown.needles.a} of ${breakdown.needles.of} at 32-bit.`,
   },
   {
-    headline: "Published GPU files above 8k do not load on this phone",
-    line: "Llama's 16k and 32k files abort while loading; a smaller prompt chunk fixed the 32k one.",
+    headline: "Llama's published GPU files above 8k do not load on this phone",
+    line: `Reading the prompt in ${SMALL_CHUNK}-token pieces instead of ${CHUNK.toLocaleString("en-US")} let a 32k file load.`,
   },
   {
     headline: "What we would ship",
-    line: "The 8-bit cache in CPU files at 8k and 32k, after a check in the app. GPU files stay 32-bit.",
+    line: `The 8-bit cache in CPU files at 8k and 32k, where it saves most (at 2k, only ${range(saved2kSpan, (x) => x.toFixed(2))} GB), after a check in the app. GPU files stay 32-bit.`,
   },
 ];
 
@@ -97,18 +130,50 @@ export default function KvCache() {
       ]}
       sourcesNote={
         <>
-          The ExecuTorch links point at v1.5.1, the version the app ships. The files were built with{" "}
-          <Go href="/executorch/" className={link}>
-            ExecuPack
-          </Go>
-          &apos;s recipe. The phones&apos; raw results and the script that turns them into this page are not yet published.
+          The ExecuTorch links point at v1.5.1. The phones&apos; raw results and the script that turns them into this page are not yet published.
         </>
       }
     >
       <Section id="cache" title="What the KV cache is">
-        <Figure id="explainer" title="The cache in three pictures" lede="A model's running memory of the conversation, and the reason its size matters on a phone.">
+        <Figure id="explainer" title="The cache in three pictures" lede="Why its size matters on a phone.">
           <KvExplainer />
         </Figure>
+      </Section>
+
+      <Section id="measuring" title="How we measured it">
+        <Rows>
+          <Row label="The files">
+            Four small chat models, Llama 3.2 1B, LFM2.5 1.2B, Qwen3 1.7B and Gemma 3 1B, already shrunk to 4-bit weights with{" "}
+            <Go href="/executorch/" className={link}>
+              ExecuPack
+            </Go>
+            &apos;s recipe. Each comes as a pair of files: one keeps the cache in 32 bits, the other in 8.
+          </Row>
+          <Row label="Window and depth">
+            A file&apos;s window is fixed when the file is built: 2k, 8k or 32k tokens. Depth is how far into a text the model is when
+            it writes: we measured at 1.9k, 7.9k and 32.5k tokens in, each with the files whose window reaches that far.
+          </Row>
+          <Row label="Reading and writing">
+            A model reads a prompt many tokens at a time, then writes its reply one token at a time. The speeds here are writing speeds, in tokens a second
+            (tok/s), except where a figure says the file read.
+          </Row>
+          <Row label="The phones">
+            Three of Qualcomm&apos;s Snapdragon SM8975 reference phones in its device cloud, called first, second and third below, running ExecuTorch 1.5.1, the library
+            inside OpenWeights&apos; Android chat app (the app). How much memory the phones have is not in the study&apos;s results.
+          </Row>
+          <Row label="On the GPU">
+            ExecuTorch cannot build an 8-bit cache for the GPU, so each GPU pair is 32-bit against its 16-bit mode, which keeps the cache in 16 bits and also
+            does the arithmetic in 16 bits. The GPU files run through Vulkan, the standard interface for programming the GPU.
+          </Row>
+          <Row label="Against the original">
+            Each file&apos;s predictions were compared with the original, unshrunk model&apos;s by KL divergence, a measure of how far apart two sets of
+            predictions are: 0 means identical.
+          </Row>
+          <Row label="Recall">
+            Nine facts hidden through each book (a &ldquo;special magic number&rdquo;). Each file is asked, at the deepest point it reaches, about the ones hidden
+            before it: {perBook[0]} a book at 1.9k, {perBook[1]} at 7.9k, all {perBook[2]} at 32.5k.
+          </Row>
+        </Rows>
       </Section>
 
       <Section id="findings" title="What we found">
@@ -119,8 +184,8 @@ export default function KvCache() {
         <Figure
           id="cpu-speed"
           title="On the CPU, the deeper the chat, the more the 8-bit cache gains"
-          lede="How many times faster each model writes its reply with the 8-bit cache than with the 32-bit one, at three points in a long text. Every token written reads the whole cache, so a cache a quarter the size pays off more as the text grows."
-          note={`Each model's 32k file on the first phone: the median time per token over 127 single-token steps at each point, three books for LFM2.5 and Gemma, one for Llama and Qwen. All bars share one scale up to 4×; Qwen3's ${times(qwenSpeed32500.b / qwenSpeed32500.a)} at 32.5k runs off it, marked by the break. Its 32-bit file wrote ${qwenSpeed32500.a.toFixed(1)} tokens a second at 32.5k against ${qwenSpeed32500.b.toFixed(1)} with 8 bits: it held ${gbShown(cpuMemory("32k").find((m) => m.model === "Qwen3 1.7B")!.peakA)}, and memory pressure is the likely cause. At 1.9k, LFM2.5's 32k file gained nothing: only 6 of its 16 layers keep a cache.`}
+          lede="How many times faster each model writes its reply with the 8-bit cache than with the 32-bit one, at three points in a long text."
+          note={`Each model's 32k file on the first phone: the median time per token over 127 single-token steps at each point. All bars share one scale up to 4×; Qwen3's ${times(qwenSpeed32500.b / qwenSpeed32500.a)} at 32.5k runs off it, marked by the break. Its 32-bit file held ${gbShown(cpuMemory("32k").find((m) => m.model === "Qwen3 1.7B")!.peakA)}, and memory pressure is the likely cause. At 1.9k, LFM2.5's 32k file gained nothing: only 6 of its 16 layers keep a cache; the other 10 are short convolutions that keep a small, fixed state.`}
         >
           <Bars
             max={4}
@@ -144,7 +209,7 @@ export default function KvCache() {
           id="cpu-memory"
           title="And needs far less memory"
           lede="Peak memory of the test process with each model's 32k file. The cache is reserved in full when the model loads, so the saving is there from the first token."
-          note="The 8-bit cache stores one byte per number plus a scale and offset for each token and head, about 27% of the 32-bit cache's size. At 2k the cache is small and so is the saving."
+          note={`The 8-bit cache is ${Math.round(100 * int8Share)}% of the 32-bit cache's size in all. LFM2.5 and Gemma 3 save least because few of their layers keep the whole window; most of Gemma 3's layers look back only over recent tokens. From a 2k to a 32k window, Gemma's 32-bit file grows by ${windowGrowth("Gemma 3 1B").toFixed(2)} GB after load, against ${windowGrowth("Llama 3.2 1B").toFixed(2)} GB for Llama.`}
         >
           <Shift
             a="32-bit cache"
@@ -166,7 +231,7 @@ export default function KvCache() {
           id="cpu-differs"
           title="The 8-bit cache changes some predictions"
           lede="How often the 8-bit file's likeliest next token differs from the 32-bit file's, reading the same book with the same true text fed in at every step."
-          note={`Second phone, each model's 8k file, 384 positions per point (128 in each of three books). Measured as a divergence (KL, 0 for identical predictions), the two files differ by ${range(cpuDirectSpan, (x) => x.toFixed(3))} on average, and by up to ${cpuDirectWorst.toFixed(2)} at a single position.`}
+          note={`Second phone, each model's 8k file. Measured as a divergence (KL), the two files differ by ${range(cpuDirectSpan, (x) => x.toFixed(3))} on average, and by up to ${cpuDirectWorst.toFixed(2)} at a single position.`}
         >
           <Bars
             caption="Share of positions where the two files' likeliest next token differs; bars run from 0 to 20%"
@@ -190,11 +255,11 @@ export default function KvCache() {
         <Figure
           id="cpu-drift"
           title="Against the original model, mostly no clear change"
-          lede="Did the 8-bit file's predictions end up closer to the original, unquantized model's than the 32-bit file's did, or further from them? One cell per model and point in the text."
-          note={`“No clear change” means the change is within the run-to-run noise (its 95% interval includes zero). The percentage is the change as a share of how far the 32-bit file already was from the original: both files sit 0.16 to 0.33 away from it (KL), mostly because of the 4-bit weights, and the cache moved that by ${signed(cpuChangeSpan[0])} to ${signed(cpuChangeSpan[1])}. The 32.5k cells for Llama and Qwen are one book each. On the 141 short chat questions from the app, the 8-bit cache moved first answers closer to the original for Llama, LFM2.5 and Qwen3, and too little to tell for Gemma.`}
+          lede="Did the 8-bit file's predictions end up closer to the original model's than the 32-bit file's did, or further from them? One cell per model and point in the text."
+          note={`“No clear change” means the change is within how much it varies from position to position and book to book (its 95% interval includes zero). The percentage is the change as a share of how far the 32-bit file already was from the original: both files sit ${range(cpuKlSpan, (x) => x.toFixed(2))} away from it (KL), mostly because of the 4-bit weights, and the cache moved that by ${signed(cpuChangeSpan[0])} to ${signed(cpuChangeSpan[1])}. One result we cannot explain: on 141 short questions from the app, the 8-bit file's first token came closer to the original for Llama, LFM2.5 and Qwen3 (Llama: ${llamaApp.worse} questions worse by 0.1, ${llamaApp.better} better), which is surprising for a cache that only loses precision. Until we know why, it counts neither way.`}
         >
           <VerdictGrid
-            columns={DEPTHS.map((d) => `${depthLabel(d)} tokens in`)}
+            columns={DEPTHS.map((d) => `${depthLabel(d)} tokens in, ${d === 32500 ? "32k" : "8k"} file`)}
             rows={MODELS.map((model) => ({
               label: model,
               cells: cpuQuality
@@ -210,29 +275,40 @@ export default function KvCache() {
         <Figure
           id="cpu-recall"
           title="The cache changed few recall answers"
-          lede="Facts hidden in each long text (a “special magic number”), asked about at each checkpoint: how many each cache answered."
-          note={`Per model, 12 questions at 2k, 21 at 8k, and 9 or 27 at 32k (one book or three). LFM2.5's answers come from the second phone, from a fresh model: on the first phone they were asked after a rewind that does not restore its state. The original 32-bit model answered ${cpuNeedles.map((n) => `${n.hf} (${n.model.split(" ")[0]})`).join(", ")}.`}
+          lede="How many recall questions each cache answered, and how many the original model did."
+          note="LFM2.5's answers come from the second phone, from a fresh model, which ran only its 2k and 8k files: on the first phone they were asked after a rewind that does not restore its state. Deep into a text, Qwen3 and Gemma recall little with either cache, and less than the original model: that comes from shrinking the model, not from the cache."
         >
-          <Tally
+          <CountGrid
             caption="Answered with the 32-bit cache → with the 8-bit cache"
-            items={cpuNeedles.map((n) => {
-              const [a, b] = [n.both + n.onlyA, n.both + n.onlyB];
-              return {
-                label: n.model,
-                detail: `${n.of} questions`,
-                change: b === a ? "same" : `${b > a ? "+" : "−"}${Math.abs(b - a)} answer${Math.abs(b - a) > 1 ? "s" : ""}`,
-                values: `${a} → ${b} of ${n.of}`,
-                tone: Math.abs(b - a) <= 1 ? ("neutral" as const) : b > a ? ("good" as const) : ("bad" as const),
-              };
-            })}
+            columns={DEPTHS.map((d, i) => `${depthLabel(d)} tokens in, ${["2k", "8k", "32k"][i]} file`)}
+            empty="Not asked"
+            rows={cpuRecall.map((r) => ({ label: r.model, cells: r.cells.map((n) => (n ? { a: n.a, b: n.b, of: n.of, hf: n.hf } : null)) }))}
+          />
+        </Figure>
+
+        <Figure
+          id="published"
+          title="Which Llama GPU files loaded, against the attention memory each asks for"
+          lede={`Each Llama 3.2 1B GPU file tried, with the working memory its attention asks for while reading a prompt: two 32-bit buffers of attention heads × prompt chunk × window. Llama has ${llama.heads} attention heads, which share the ${llama.kvHeads} key-value heads the cache keeps; the prompt chunk is how many prompt tokens the GPU reads in one pass. The two published files that aborted ask for ${bufTimes8k(16384)} and ${bufTimes8k(32768)} times as much as the largest file that loaded.`}
+          note={`That pattern makes the buffers the leading suspect, but it is not established: the abort came about 10 milliseconds after the GPU was set up, before the weights could have been uploaded, and the error's own message was lost. Vulkan may also cap such buffers, so the sizes are what the code asks for, not what was allocated. Each published file was tried once; the published 8k file and other models' files were not tested. The GPU results below use the study's own builds: the 8k file with ${CHUNK.toLocaleString("en-US")}-token chunks and the 32k file with ${SMALL_CHUNK}-token chunks.`}
+        >
+          <LoadRows
+            unit="GB"
+            max={18}
+            rows={[
+              { label: "8k window", detail: `study build, ${CHUNK.toLocaleString("en-US")}-token chunk`, chunk: CHUNK, window: 8192, loads: true, note: "second phone" },
+              { label: "16k window", detail: `published, ${CHUNK.toLocaleString("en-US")}-token chunk`, chunk: CHUNK, window: 16384, loads: false },
+              { label: "32k window", detail: `published, ${CHUNK.toLocaleString("en-US")}-token chunk`, chunk: CHUNK, window: 32768, loads: false, note: "the study's own build with this chunk aborted too" },
+              { label: "32k window", detail: `study build, ${SMALL_CHUNK}-token chunk`, chunk: SMALL_CHUNK, window: 32768, loads: true, note: "and its 32-bit predictions at 32.5k were in line with the CPU's" },
+            ].map(({ chunk, window, ...r }) => ({ ...r, value: bufGB(chunk, window), shown: bufGB(chunk, window).toFixed(1) }))}
           />
         </Figure>
 
         <Figure
           id="gpu"
-          title="On the GPU, 16-bit is faster and smaller"
-          lede="ExecuTorch 1.5.1 cannot build the 8-bit cache for the GPU, so the GPU comparison is its 16-bit mode, which also computes in 16 bits, against 32-bit. Writing speed 1.9k tokens in, before the GPU throttles, and the GPU memory each file needs."
-          note={`Second phone for the 2k and 8k files of Llama and the 2k of Qwen, third phone for the rest; both files of a pair on one phone. Up to 7.9k tokens the two files' predictions differ by ${range(gpuDirectSpan, (x) => x.toFixed(4))} (KL), below the CPU's 8-bit cache everywhere. Llama's 8k file drifted slightly further from the original in all three books (+0.012); Qwen's did not. Gemma 3 and LFM2.5 do not run on the GPU in this recipe.`}
+          title="GPU writing speed and memory, 32-bit against 16-bit mode"
+          lede="16-bit mode changes more than the cache, so these gains cannot be credited to the cache alone. Writing speed 1.9k tokens in, before the GPU throttles (slows itself down as it heats), and the GPU memory each file needs."
+          note={`Both files of a pair ran on one phone, so compare speeds within a row, not across rows. The cache is a small part of the memory saved: Llama's 32-bit cache at an 8k window is ${llama8kCache.toFixed(2)} GB, so halving it saves at most ${(llama8kCache / 2).toFixed(2)} GB of the ${gpuLlama8kSaved.toFixed(1)} GB its 16-bit file saved. The rest is most likely attention's working buffers, ${bufGB(CHUNK, 8192).toFixed(1)} GB for that file at 32 bits, which 16-bit mode also keeps in 16 bits. The smaller buffers of the ${SMALL_CHUNK}-token build (${bufGB(SMALL_CHUNK, 32768).toFixed(1)} GB) are why Llama's 32k file needs less GPU memory than its 8k file. Up to 7.9k tokens the two files' predictions differ by ${range(gpuDirectSpan, (x) => x.toFixed(4))} (KL), below the CPU's 8-bit cache everywhere. Llama's 8k file drifted slightly further from the original in all three books (+0.012); Qwen's did not. Gemma 3 and LFM2.5 do not run on the GPU in this recipe.`}
         >
           <div className="space-y-4">
             <p className="text-sm font-medium">Writing speed</p>
@@ -244,7 +320,7 @@ export default function KvCache() {
               unit="tok/s"
               rows={gpuFiles.map((f) => ({
                 label: f.label,
-                detail: `${phoneName(f.phone)} phone`,
+                detail: [`${phoneName(f.phone)} phone`, chunkNote(f.window)].filter(Boolean).join(", "),
                 a: f.at1900.a,
                 b: f.at1900.b,
                 change: times(f.at1900.b / f.at1900.a),
@@ -260,6 +336,7 @@ export default function KvCache() {
               unit="GB"
               rows={gpuFiles.map((f) => ({
                 label: f.label,
+                detail: chunkNote(f.window) ?? undefined,
                 a: gb(f.memory.gpuA!),
                 b: gb(f.memory.gpuB!),
                 change: `−${gbLess(f.memory.gpuA!, f.memory.gpuB!)} GB`,
@@ -270,18 +347,45 @@ export default function KvCache() {
         </Figure>
 
         <Figure
+          id="heat"
+          title="A caveat on GPU reading speed: how warm the GPU starts changes it"
+          lede="How fast each file read (not wrote) the whole 32.5k-token book, the same two files run twice: first with the 16-bit file starting 18 °C warmer, then in reverse order with both starting at about the same temperature."
+          note={`The GPU throttles within 10 to 20 seconds of work when it starts near 50 °C, and within one to two minutes from 30 to 40 °C. Starting ${(repeat.a.startC - first.a.startC).toFixed(0)} °C warmer, the 32-bit file read ${pct(1 - prefillRate(repeat.a) / prefillRate(first.a))} slower; starting ${(first.b.startC - repeat.b.startC).toFixed(0)} °C cooler, the 16-bit file read ${pct(prefillRate(repeat.b) / prefillRate(first.b) - 1)} faster. Both first runs passed the study's own gate (GPU at or under 50 °C), so the gate was too loose to make one pair's reading speeds comparable.`}
+        >
+          <Shift
+            a="32-bit"
+            b="16-bit"
+            max={300}
+            ticks={[0, 100, 200, 300]}
+            unit="tok/s"
+            rows={[
+              { pair: first, label: "First run", detail: `32-bit started at ${Math.round(first.a.startC)} °C, 16-bit at ${Math.round(first.b.startC)} °C` },
+              { pair: repeat, label: "Repeat, reverse order", detail: `both started at ${Math.round(repeat.b.startC)} to ${Math.round(repeat.a.startC)} °C` },
+            ].map(({ pair, label, detail }) => ({
+              label,
+              detail,
+              a: prefillRate(pair.a),
+              b: prefillRate(pair.b),
+              change: `${(prefillRate(pair.b) / prefillRate(pair.a)).toFixed(2)}×`,
+              values: `${prefillRate(pair.a).toFixed(0)} → ${prefillRate(pair.b).toFixed(0)} tok/s`,
+            }))}
+          />
+        </Figure>
+
+        <Figure
           id="gpu-long"
-          title="Deep into a long text, Llama's 16-bit file failed"
-          lede="Llama 3.2 1B's 32k files on the GPU, reading one book: how often each file's likeliest next token matched the original model's, at three points in the text, and how many recall questions it answered at the end."
+          title="Llama 3.2 1B on the GPU through one 32k book"
+          lede={`Llama 3.2 1B's 32k files on the GPU (the ${SMALL_CHUNK}-token build), reading one book: how often each file's likeliest next token matched the original model's, at three points in the text, and how many recall questions it answered at the end.`}
           note={
             <>
               At 32.5k the 16-bit file was worse at {breakdown.higher} of {breakdown.positions} positions, and its recall answers repeated the question back. A second run gave
               identical values. The CPU files on the same book matched the original {pct(depthSeries[2].top1[2])} (32-bit) and {pct(depthSeries[3].top1[2])} (8-bit) of the
-              time at 32.5k. Where between 7.9k and 32.5k the failure begins was not measured, and the cause was not isolated. A candidate is in ExecuTorch&apos;s{" "}
+              time at 32.5k. Where between 7.9k and 32.5k the failure begins was not measured, and the cause was not isolated. The leading suspect is in ExecuTorch&apos;s{" "}
               <Go href={kvLinks.softmax} className={link}>
                 GPU attention
               </Go>
-              , which adds up one term per earlier token, in 16 bits for buffer-stored 16-bit tensors, so rounding error can grow with the length of the text.
+              , which adds up one term per earlier token, in 16 bits for buffer-stored 16-bit tensors, so rounding error can grow with the length of the text. Since 16-bit
+              mode changes the arithmetic as well as the cache, this is not evidence that a 16-bit cache fails on its own.
             </>
           }
         >
@@ -317,54 +421,7 @@ export default function KvCache() {
           />
         </Figure>
 
-        <Figure
-          id="heat"
-          title="How warm the GPU starts changes the comparison"
-          lede="How fast each file read the whole 32.5k-token book, the same two files run twice: first with the 16-bit file starting 18 °C warmer, then in reverse order with both starting at about the same temperature."
-          note={`The GPU throttles within 10 to 20 seconds of work when it starts near 50 °C, and within one to two minutes from 30 to 40 °C. Starting ${(repeat.a.startC - first.a.startC).toFixed(0)} °C warmer, the 32-bit file read ${pct(1 - prefillRate(repeat.a) / prefillRate(first.a))} slower; starting ${(first.b.startC - repeat.b.startC).toFixed(0)} °C cooler, the 16-bit file read ${pct(prefillRate(repeat.b) / prefillRate(first.b) - 1)} faster. Writing speed at 1.9k and 7.9k tokens, reached before throttling, did not change, and the predictions were identical.`}
-        >
-          <Shift
-            a="32-bit"
-            b="16-bit"
-            max={300}
-            ticks={[0, 100, 200, 300]}
-            unit="tok/s"
-            rows={[
-              { pair: first, label: "First run", detail: `32-bit started at ${Math.round(first.a.startC)} °C, 16-bit at ${Math.round(first.b.startC)} °C` },
-              { pair: repeat, label: "Repeat, reverse order", detail: `both started at ${Math.round(repeat.b.startC)} to ${Math.round(repeat.a.startC)} °C` },
-            ].map(({ pair, label, detail }) => ({
-              label,
-              detail,
-              a: prefillRate(pair.a),
-              b: prefillRate(pair.b),
-              change: `${(prefillRate(pair.b) / prefillRate(pair.a)).toFixed(2)}×`,
-              values: `${prefillRate(pair.a).toFixed(0)} → ${prefillRate(pair.b).toFixed(0)} tok/s`,
-            }))}
-          />
-        </Figure>
-
-        <Figure
-          id="published"
-          title="Published GPU files above 8k do not load on this phone"
-          lede="Each Llama 3.2 1B GPU file tried, with the working memory its attention code asks for: two buffers of heads × prompt chunk × window. The two that aborted ask for twice as much as any file that loaded."
-          note="That pattern makes the buffers the leading suspect, but it is not established: the abort came about 10 milliseconds after the GPU was set up, before the weights could have been uploaded, and the error's own message was lost. Vulkan may also cap such buffers, so the sizes are what the code asks for, not what was allocated. Each published file was tried once, through the same library the app uses; the published 8k file, other models' files and the app's own runner were not tested."
-        >
-          <LoadRows
-            unit="GB"
-            max={18}
-            rows={[
-              { label: "8k window", detail: "study build, 2,048-token chunk", chunk: 2048, window: 8192, loads: true, note: "second phone" },
-              { label: "16k window", detail: "published, 2,048-token chunk", chunk: 2048, window: 16384, loads: false },
-              { label: "32k window", detail: "published, 2,048-token chunk", chunk: 2048, window: 32768, loads: false, note: "the study's own build with this chunk aborted too" },
-              { label: "32k window", detail: "study build, 256-token chunk", chunk: 256, window: 32768, loads: true, note: "and its 32-bit predictions at 32.5k were in line with the CPU's" },
-            ].map(({ chunk, window, ...r }) => {
-              const bytes = 2 * 32 * chunk * window * 4;
-              return { ...r, value: bytes / 1e9, shown: (bytes / 1e9).toFixed(1) };
-            })}
-          />
-        </Figure>
-
-        <Figure id="numbers" title="Every number" lede="Each table folds open. tok/s is tokens a second; KL is the divergence from the original model, 0 for identical predictions.">
+        <Figure id="numbers" title="Every number" lede="Each table folds open.">
           <div className="grid gap-4">
             <More title="CPU: writing speed" summary="Every file, 32-bit against 8-bit cache, first phone">
               <Table
@@ -411,6 +468,17 @@ export default function KvCache() {
                 })}
               />
             </More>
+            <More title="CPU: recall" summary="Hidden facts asked at the deepest point each file reaches, and how many each file found">
+              <Table
+                label="CPU recall"
+                min="44rem"
+                head={["Model", "Window", "Phone", "Books", "Asked", "32-bit found", "8-bit found", "Original model found"]}
+                right={[3, 4, 5, 6, 7]}
+                rows={cpuRecall.flatMap((r) =>
+                  r.cells.flatMap((n) => (n ? [[r.model, n.window, r.model === "LFM2.5 1.2B" ? "second" : "first", n.books, n.of, n.a, n.b, n.hf]] : [])),
+                )}
+              />
+            </More>
             <More title="CPU: short chat questions" summary="141 held-out questions from the app, first-token divergence, and 47 replies">
               <Table
                 label="CPU chat questions"
@@ -435,7 +503,7 @@ export default function KvCache() {
                   r.decode.map((d) => [r.model, r.window, phoneName(r.phone), depthLabel(d.depth), tok(d.a), tok(d.b), times(d.b / d.a), `${d.levelA ?? "?"} | ${d.levelB ?? "?"}`]),
                 )}
               />
-              <Note>Throttle level 0 is the GPU uncapped at 1,450 MHz; 12 is capped at 636 MHz. Levels are estimated from samples every 2 to 5 seconds.</Note>
+              <Note>Throttle level 0 is the GPU uncapped at 1,450 MHz; 12 is capped at 636 MHz. Levels are estimated from samples.</Note>
               <Table
                 label="GPU memory"
                 head={["Model", "Window", "Phone", "GPU memory, 32 → 16-bit", "Saved"]}
@@ -509,40 +577,40 @@ export default function KvCache() {
       <Section id="method" title="How we ran it">
         <Rows>
           <Row label="The KV cache">
-            For every token so far, a model keeps what each layer needs to look back at: its keys and values. That memory grows with the conversation, is reserved for the whole
-            window when the model loads, and is read in full to write each new token. ExecuTorch stores it in 32-bit numbers by default; its{" "}
+            ExecuTorch stores the cache in 32-bit numbers by default; the 8-bit files use its{" "}
             <Go href={kvLinks.int8Cache} className={link}>
               8-bit cache
-            </Go>{" "}
-            stores one byte per number with a scale per token and head.
+            </Go>
+            .
           </Row>
           <Row label="The files">
-            Llama 3.2 1B, LFM2.5 1.2B, Qwen3 1.7B and Gemma 3 1B, each exported with ExecuPack&apos;s recipe (4-bit weights, 8-bit activations) at 2k, 8k and 32k windows,
-            with the same weights in both files of a pair. On the CPU the pair differs only in the cache; on the GPU, 16-bit mode also computes in 16 bits.
+            The four models, each exported with ExecuPack&apos;s recipe (4-bit weights, 8-bit activations), with the same weights in both files of a pair. On the CPU the
+            pair differs only in the cache.
           </Row>
           <Row label="The phones">
-            Three Snapdragon SM8975 reference phones in Qualcomm&apos;s device cloud, through the same ExecuTorch 1.5.1 library the app uses (its Vulkan build for the GPU). The
-            CPU pass ran on the first, its repeat and most GPU runs on the second, the rest on the third. Where two phones ran the same file, the predictions matched exactly; speeds did not always (see Limits).
+            The CPU pass ran on the first, its repeat and most GPU runs on the second, the rest on the third. Where two phones ran the same file, the predictions matched
+            exactly.
           </Row>
           <Row label="Reading a book">
-            Three books from PG-19, 32,500 tokens each, wrapped in the model&apos;s chat format. At 1.9k, 7.9k and 32.5k tokens the phone scores 128 next-token predictions,
+            Up to three books from PG-19 (one for Llama&apos;s and Qwen3&apos;s 32k files), 32,500 tokens each, wrapped in the model&apos;s chat format. At each depth the phone
+            scores 128 next-token predictions,
             fed the book&apos;s true next token at every step rather than its own guess, so every file is scored on exactly the same text.
           </Row>
           <Row label="Against the original">
-            The same predictions from the original model, unquantized and in 32-bit on a GPU, compared by KL divergence over its 64 likeliest tokens plus one bucket for the rest.
+            The same predictions from the original model, in 32-bit on a GPU, compared by KL divergence over its 64 likeliest tokens plus one bucket for the rest.
             That undercounts differences inside the bucket, so it is a lower bound. The second phone also stored each file&apos;s own probabilities, so the two files of a pair
             could be compared with each other directly.
           </Row>
           <Row label="Recall and chat">
-            Nine facts hidden in each book in the style of{" "}
+            The facts are hidden in the style of{" "}
             <Go href={kvLinks.ruler} className={link}>
               RULER
             </Go>
-            &apos;s needles, asked about at each checkpoint, and 141 short questions from the app&apos;s earlier tests.
+            &apos;s needles. The 141 short questions come from the app&apos;s earlier tests.
           </Row>
           <Row label="Heat">
             The GPU runs waited before each book until the phone&apos;s thermal cap was off, its thermal status at most 1 and the GPU at or under 50 °C, and logged the cap every
-            2 to 5 seconds. The CPU runs were not gated.
+            2 to 5 seconds.
           </Row>
           <Row label="Review">
             OpenAI Codex reviewed the CPU study and the second phone&apos;s GPU runs three times, recomputing the numbers from the raw results; an independent agent reviewed the
@@ -564,10 +632,10 @@ export default function KvCache() {
             writing speeds within 0.6%.
           </Row>
           <Row label="Not the app">
-            Everything ran through a test harness on the app&apos;s library, not the app&apos;s own chat runner. Confirm there before shipping.
+            Everything ran through a test harness on the app&apos;s library, not the app&apos;s own chat runner.
           </Row>
           <Row label="The 16-bit failure">
-            One model and one book, and its cause was not isolated. Qwen3 has no 32k GPU file: its export was killed on the build machine, most likely for lack of memory.
+            One model and one book. Qwen3 has no 32k GPU file: its export was killed on the build machine, most likely for lack of memory.
           </Row>
         </Rows>
       </Section>

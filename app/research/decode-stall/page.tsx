@@ -1,3 +1,4 @@
+import Go from "@/components/home/Go";
 import { grouped } from "@/components/openweights/pd-parts";
 import { Aligned, PairBars, Stack, TimeLines } from "@/components/research/Compare";
 import Post, { Figure, Findings, More, Note, postMetadata, Row, Rows, Section, Table } from "@/components/research/Post";
@@ -79,8 +80,13 @@ const heldEarly = earlyTry.filter((r) => r.arm === "M" && r.early);
 const heldTimer = earlyTry.filter((r) => r.arm === "M" && !r.early);
 const span = (xs: number[]) => (Math.min(...xs) === Math.max(...xs) ? `${Math.min(...xs)}` : `${Math.min(...xs)} to ${Math.max(...xs)}`);
 const quiet = earlyTry.find((r) => r.arm === "N")!;
+// The early try's returns, and the schedule's, as the finding states them: every run, fastest to slowest.
+const earlyBack = returns.filter((r) => r.early).map((r) => r.backS!);
+const timerBack = returns.filter((r) => !r.early).map((r) => r.backS!);
 // How many times longer one token took at 6 threads with six cores parked.
 const slowdown6 = Math.round(at(6).normal / at(6).paused);
+// How many times faster 2 threads wrote than the app's 4 with six cores parked, on phone A.
+const twoOverFour = Math.round(two.paused / app.paused);
 // r52 on phone F: each thread count on the 1,751-token prompt with up to 400 tokens of reply. Writing is one or two
 // pairs per count (a run with the cores taken out of use against one without, between the same token counts);
 // reading is the whole prompt, every run.
@@ -101,9 +107,28 @@ const real = realLength.map((r) => ({
 }));
 const rl = (n: number) => real.find((r) => r.threads === n)!;
 const keptShown = (xs: number[]) => xs.map(share).join(", ");
-const secsRange = (xs: number[]) => `${Math.round(Math.min(...xs))} to ${Math.round(Math.max(...xs))}`;
 const late = realLateHold[0];
 const lastTokens = realLength.filter((r) => r.threads >= 3).flatMap((r) => r.lastGenerated);
+// What 2 threads kept of their writing speed with six cores out, on the short prompt (phone A) and the long (phone F).
+const twoKept = [kept(two), ...rl(2).writeKept];
+// 2 threads against 4 with every core in use, on phone A's 19-token prompt (medians of three) and phone D's 1,751-token
+// prompt. Positive means 2 threads were faster. Phone F's pairs are left out: its 2- and 4-thread pairs cover different
+// stretches of the reply (tokens 18 to 400 against 23 to 105), so they do not compare like for like.
+const twoVsFourA = Math.round(100 * (two.normal / app.normal - 1));
+const twoVsFourD = -slower(g.noPause2, g.noPause4);
+const twoVsFour = [twoVsFourA, twoVsFourD];
+const signed = (x: number) => (x >= 0 ? `${x}% faster` : `${-x}% slower`);
+// The forced throttle: when each run's last progress line came, and how much longer the guarded run's cores stayed out.
+const offEnd = ft.off.points.at(-1)!;
+const onEnd = ft.on.points.at(-1)!;
+// How many threads the app picks, from its heat policy and its stall guard. Under Every number.
+const rules = [
+  { when: "Before each reply", write: `${pdStall.app.normal}, half the cores`, read: "6 on the Snapdragon, 8 on the POCO" },
+  { when: "Android says warm", write: `${pdStall.app.light}`, read: `${pdStall.app.normal}` },
+  { when: "Android says hot", write: `${pdStall.app.severe}`, read: `${pdStall.app.severe}` },
+  { when: "Android says very hot", write: "does not start the reply", read: "does not read the prompt" },
+  { when: "A reply stalls", write: "2, trying the usual count after 30 s or more", read: "2 until a try works" },
+];
 export default function DecodeStall() {
   return (
     <Post
@@ -117,65 +142,12 @@ export default function DecodeStall() {
       ]}
       sourcesNote="Every figure here is in the OpenWeights report. The time charts are generated from its raw logs at a pinned commit."
     >
-      <Section id="findings" title="What we found">
-        <Findings
-          items={[
-            {
-              headline: "When six cores go out of use, the reply nearly stops",
-              line: `With six of the eight cores out of use, as the phone does on its own at ${pdTrigger.onC} °C, the app's engine writing with ${app.threads} threads fell from ${app.normal.toFixed(1)} to ${rate(app.paused)} tokens a second (a token is a small piece of text); with 2 threads it kept ${Math.round(kept(two))}% of its speed.`,
-            },
-            {
-              headline: "At a realistic length, in a pause set by hand, writing still nearly stopped and reading slowed less",
-              line: `On a ${grouped(1751)}-token prompt with up to 400 tokens of reply, with six cores out of use 4 threads wrote at ${rl(4).writeKept.map(share).join(" and ")} of their speed and 2 threads at ${rl(2).writeKept.map(share).join(" and ")}; reading the whole prompt took ${secsRange(real.map((r) => r.readPaused))} s at every thread count, against ${secsRange(real.map((r) => r.readNormal))} s normally, on a phone kept cooler in the paused runs.`,
-            },
-            {
-              headline: "Waiting threads hold the cores the working ones need",
-              line: `With six cores out of use, the engine's six threads all ran on cores 0 and 1 and none left a core to sleep: switched out ${grouped(tr.paused.left.taken)} times in 2 s, they were still runnable every time. In a profile, ${Math.round(pf.pausedWait)}% of the CPU time was in the function that contains llama.cpp's waiting loop, against ${Math.round(pf.normalWait)}% normally.`,
-            },
-            {
-              headline: "The app's engine now drops to 2 threads when a step stalls",
-              line: `In two runs where heat took six cores out of use on its own, the one with this guard wrote ${ft.on.afterFallback} tokens a second after falling back, the one without ${ft.off.inPause} (${coolRange} cool); one run each, from separate heats.`,
-            },
-            {
-              headline: "In two hand-set pauses on one phone, it came back within half a second",
-              line: `On a Snapdragon 8 Gen 2, trying 4 threads as soon as its 2-thread steps sped up brought the guard back ${returns
-                .filter((r) => r.early && r.exact)
-                .map((r) => r.backS!.toFixed(1))
-                .join(
-                  " and ",
-                )} s after a log marker written just after the switch was turned off (two runs, the pause set by hand), against about 14 to 22 s on its 30 s schedule alone; it cost one false try, about 10 s, in each 9-minute pause.`,
-            },
-            {
-              headline: "Making waiting threads give up their core was a trade-off",
-              line: `Giving it up early kept ${range(y.paused10k)} tokens a second with six cores out of use but cut some normal replies to as little as ${y.normal10kShare[0]}% of their usual speed; giving it up late cost nothing measurable but kept only ${range(y.paused1m)}.`,
-            },
-            {
-              headline: "No chat session was seen to reach the hard throttle",
-              line: `The heaviest, three sessions with no break between turns run back to back, peaked ${(pdTrigger.onC - hottest).toFixed(1)} °C below the ${pdTrigger.onC} °C trip point over ${Math.round(longSession.minutes)} minutes, and the guard never dropped in ${pdFix.sessionTurns} turns of chat.`,
-            },
-            {
-              headline: "Four threads with the guard, not two all the time",
-              line: `Normally, with no cores taken out of use and a 1,751-token prompt, 2 threads wrote ${slower(g.noPause2, g.noPause4)}% slower than 4 on the Snapdragon and ${slower(pdFix.poco.two, pdFix.poco.four)}% slower on a MediaTek phone.`,
-            },
-          ]}
-        />
-      </Section>
-
-      <Section id="results" title="The results">
-        <Figure
-          id="phones"
-          title="When it overheats, the Snapdragon stops using six of its eight cores"
-          lede="The two kinds of phone in this study, as read from the phones themselves."
-          note="A core is one of the CPU's eight processors; the app writes the reply with several threads, ideally one per core; when the board reaches 78 °C, the Snapdragon stops running work on six cores until it cools, which we call the hard throttle. Core types and top clocks come from each phone's CPU registers and clock limits; the Snapdragon phones are Qualcomm's reference design for the chip."
-        >
-          <PhoneSpecs phones={pdSpecs} />
-        </Figure>
-
+      <Section id="threads" title="Cores, threads and the hard throttle">
         <Figure
           id="choice"
-          title="The app picks how many threads; the phone decides which cores are in use"
-          lede="A thread is a worker helping write the reply; a core is a processor that runs it. The app chooses how many threads, the phone how many cores."
-          note="Speeds from the app's own engine on Snapdragon phone A, six cores taken out of use by hand. The rules are from its heat policy (ThermalPolicy.kt) and its guard (stall_guard.h); the exact ones are under Every number."
+          title="The app picks how many threads; the phone decides which cores run"
+          lede={`OpenWeights is an Android app that runs a language model on the phone itself, with llama.cpp as its engine. The model reads the prompt first (prefill), then writes the reply one token, a small piece of text, at a time (decode); writing one token is one step. A core is one of the CPU's eight processors, and a thread is a worker the engine runs on a core. On the Snapdragon in this study, when the board reaches ${pdTrigger.onC} °C, the phone stops running work on six of its eight cores until it cools: the hard throttle. For most tests we took the same six cores out of use by hand, with the switches the phone itself uses.`}
+          note="Speeds from the app's own engine on Snapdragon phone A, Qwen3 4B, a 19-token prompt, with six cores taken out of use by hand. How many threads the app picks, and when, is under Every number."
         >
           <ThreadChoice
             panels={[
@@ -193,79 +165,108 @@ export default function DecodeStall() {
               },
               {
                 title: "Writing, hard throttle, the guard's 2",
-                caption: `Two threads, two cores, each has one again: ${rate(two.paused)} tokens a second, about ${Math.round(two.paused / at(4).paused)} times as fast.`,
+                caption: `Two threads, two cores, each has one again: ${rate(two.paused)} tokens a second.`,
                 off: parkedCores,
                 threads: [{ core: 0 }, { core: 1 }],
               },
             ]}
-            rules={[
-              { when: "Before each reply", write: `${pdStall.app.normal}, half the cores`, read: "6 on the Snapdragon, 8 on the POCO" },
-              { when: "Android says warm", write: `${pdStall.app.light}`, read: `${pdStall.app.normal}` },
-              { when: "Android says hot", write: `${pdStall.app.severe}`, read: `${pdStall.app.severe}` },
-              { when: "Android says very hot", write: "does not start the reply", read: "does not read the prompt" },
-              { when: "A reply stalls", write: "2, trying the usual count after 30 s or more", read: "2 until a try works" },
-            ]}
             notes={[
               [
-                "Why the guard times each step.",
+                "Why the app watches each step's time.",
                 "On the Snapdragon we checked, Android's list of usable cores still showed all eight while six were out of use, so the app cannot count the cores left.",
               ],
-              ["Why threads are not tied to cores.", "Linux allows it, but OpenWeights lets Android place its threads on any core the app may use."],
+              [
+                "Why threads are not tied to cores.",
+                "Linux allows it, but OpenWeights lets Android place its threads on any core the app may use. Tying threads to cores would not stop four of them sharing the two cores left.",
+              ],
             ]}
           />
         </Figure>
 
         <Figure
-          id="pause"
-          title="With six cores out of use, the guard keeps the reply going"
-          lede="Tokens written after six cores were taken out of use by hand, 10 seconds into a reply, with an earlier build of the guard and without."
-          note={`Snapdragon test phone D, Qwen3 4B, 4 threads, a ${grouped(1751)}-token prompt, the six cores kept out of use to the end. The guard fell back to 2 threads ${Math.round(heldFall.at)} s in; the run without it wrote ${unguarded} tokens before its watchdog stopped it.`}
+          id="checkpoint"
+          title="A finished thread keeps its core while the others wait for one"
+          lede="A token is hundreds of small operations, whether written or read; between them, every thread waits at a checkpoint for the rest."
         >
-          <TimeLines
-            series={[
-              { name: "With the guard", points: heldPause.with.points },
-              { name: "Without it", points: heldPause.without.points },
+          <ThreadLife
+            steps={[
+              {
+                when: "When the model loads",
+                gist: "The app makes its threads once",
+                picture: "made",
+                detail: "Normally one set, kept and reused: as many as the larger of its two counts, for reading the prompt and writing the reply.",
+              },
+              {
+                when: "For each token",
+                gist: "Hundreds of small operations, one after another",
+                picture: "ops",
+                detail: `Llama 3.2 3B, a smaller model than the Qwen3 4B used here, plans ${pdStall.graphNodes} operations for one token; some are skipped or combined when it runs. Reading a chunk of the prompt works the same way.`,
+              },
+              {
+                when: "For each operation",
+                gist: "Each thread does its slice, then waits at a checkpoint",
+                picture: "checkpoint",
+                detail: "Most operations are split one slice per thread, and the threads meet at a checkpoint between them. When every thread is done, all start the next.",
+              },
+              {
+                when: "Between tokens",
+                gist: "With no work, they check, then sleep",
+                picture: "sleep",
+                detail:
+                  "In llama.cpp's code, a thread with no new work checks for a short while, then sleeps. A new thread count only picks how many of the set work.",
+              },
             ]}
-            xMax={300}
-            xStep={60}
-            yMax={1000}
-            yStep={250}
-            unit="Tokens"
-            xLabel="Seconds since six cores went out of use"
-            hover="{x} s after the cores went out of use"
-            hoverUnit="tokens written"
-            summary={`Tokens written through a hard throttle set by hand: with the guard the count climbs to ${heldPause.with.points.at(-1)![1]}; without it, to ${unguarded}.`}
-            band={{ from: 0, to: 300, label: "Six cores out of use" }}
-            marker={{ series: "With the guard", x: heldFall.at, label: "Falls back to 2 threads" }}
-            stops={[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300]}
+            footnote={`Shared fairly, two cores do the same work whether two threads or four take turns on them. Yet with six cores out of use, ${app.threads} threads wrote about ${twoOverFour} times slower than 2. The fix this post tests, the guard, times every step: when two steps in a row stall, it drops to 2 threads.`}
           />
         </Figure>
+      </Section>
 
+      <Section id="findings" title="What we found">
+        <Findings
+          items={[
+            {
+              headline: "When six cores go out of use, writing nearly stops past two threads",
+              line: `With six of the eight cores taken out of use by hand, the app's usual ${app.threads} threads kept ${share(kept(app))} of their writing speed on a short prompt and ${rl(app.threads).writeKept.map(share).join(" and ")} on a realistic one (${grouped(1751)} tokens); 2 threads kept ${Math.round(Math.min(...twoKept))}% to ${Math.round(Math.max(...twoKept))}%.`,
+            },
+            {
+              headline: "Waiting threads hold the cores the working ones need",
+              line: `With two cores left, threads waiting at each checkpoint kept checking instead of sleeping, so threads with work waited for a core. Changing llama.cpp so a waiting thread gives up its core after 10,000 checks got writing back to ${range(y.paused10k)} tokens a second.`,
+            },
+            {
+              headline: "The app's engine now drops to 2 threads when steps stall",
+              line: `When heat took six cores out of use on its own, the run with this guard wrote ${ft.on.afterFallback} tokens a second after dropping to 2 threads, the run without it ${ft.off.inPause}, against ${coolRange} when cool. One run each, from separate heats.`,
+            },
+            {
+              headline: "On another chip, it went back to 4 threads within about a second",
+              line: `On a Snapdragon 8 Gen 2, paused by hand, retrying 4 threads once 2-thread steps sped up brought the guard back in ${Math.min(...earlyBack).toFixed(1)} to ${Math.max(...earlyBack).toFixed(1)} s in ${earlyBack.length} runs, against ${Math.round(Math.min(...timerBack))} to ${Math.round(Math.max(...timerBack))} s on its 30 s schedule alone.`,
+            },
+            {
+              headline: "No chat session was seen to reach the hard throttle",
+              line: `With 30 s between turns, a session peaked at ${sessionHeat[0].peak} °C. With no break, three sessions back to back came within ${(pdTrigger.onC - hottest).toFixed(1)} °C of the ${pdTrigger.onC} °C trip over ${Math.round(longSession.minutes)} minutes. One run of each, on rack phones.`,
+            },
+            {
+              headline: "Four threads with the guard, not two all the time",
+              line: `With all cores in use, 2 threads wrote from ${signed(Math.max(...twoVsFour))} to ${signed(Math.min(...twoVsFour))} than 4 on the Snapdragon across two tests, but the first token came ${later(g.firstToken2S, g.firstToken4S)}% later; on a MediaTek phone, ${slower(pdFix.poco.two, pdFix.poco.four)}% slower. Two runs each for the first token and MediaTek.`,
+            },
+          ]}
+        />
+      </Section>
+
+      <Section id="results" title="The results">
         <Figure
-          id="return"
-          title="With the pause set by hand on a Snapdragon 8 Gen 2, the early try came back within about a second"
-          lede="How long after the cores came back the app's engine was writing with 4 threads again: with the guard trying as soon as its steps speed up, and with only its try every 30 s."
-          note={`Snapdragon 8 Gen 2 (a different phone and chip from the rest of this post), Qwen3 4B, a ${grouped(1751)}-token prompt, the phone's own pause switch set by hand for 30 s, leaving its three little cores. Bars marked "ms marker" are timed from a log line written just after the switch, to the millisecond; the others are approximate, measured from a whole-second timestamp logged after the switch. In pauses that stayed for about 9 minutes, the early try made ${span(heldEarly.map((r) => r.earlyTries))} false try in each run beside its ${span(heldEarly.map((r) => r.tries - r.earlyTries))} scheduled ones (${span(heldTimer.map((r) => r.tries))} with the schedule alone), each a stalled step of about ${Math.round(Math.min(...heldEarly.flatMap((r) => r.failedMs)) / 1000)} to ${Math.round(Math.max(...heldEarly.flatMap((r) => r.failedMs)) / 1000)} s; with no pause it made ${quiet.tries === 0 ? "none" : quiet.tries}.`}
+          id="phones"
+          title="The phones, and which cores the hard throttle takes out of use"
+          lede="The Snapdragon phones and the MediaTek phone, as read from the phones themselves."
+          note="Core types and top clocks come from each phone's CPU registers and clock limits. A Snapdragon 8 Gen 2 (SM8550) was used only for the early-return test further down; this study's data does not hold its specifications, so it is not drawn here."
         >
-          <Aligned
-            label="Run"
-            head={["Back to 4 threads"]}
-            rows={returns.map((r, i) => {
-              const n = returns.slice(0, i + 1).filter((x) => x.early === r.early).length;
-              return {
-                label: `${r.early ? "Early try" : "30 s schedule only"}, run ${n}${r.exact ? ", ms marker" : ", approx."}`,
-                on: r.early,
-                cells: [{ value: r.backS!, shown: `${r.backS!.toFixed(1)} s` }],
-              };
-            })}
-          />
+          <PhoneSpecs phones={[{ ...pdSpecs[0], used: "Phones A to F: every Snapdragon 8 Elite Gen 5 run in this post" }, ...pdSpecs.slice(1)]} />
         </Figure>
 
         <Figure
-          id="threads"
+          id="threads-short"
           title="On a 19-token prompt, every thread past the two cores left costs nearly all the speed, writing and reading"
-          lede="How fast the app's own engine writes the reply (decode) and reads the prompt (prefill), normally and with six cores taken out of use by hand, for each number of threads."
-          note={`Snapdragon phone A, Qwen3 4B, a 19-token prompt and up to 32 tokens of reply, both jobs at the same thread count, the guard off. Medians of three runs in each state, run in a shuffled order, each after a cooling gate. A run its 300 s watchdog stopped counts up to its last progress line; with cores out of use a run counts only if, in every sample taken once a second, the switches read on and each busy thread was last seen on core 0 or 1; where threads ran between samples is not known.${leftOut ? ` ${leftOut} paused run${leftOut > 1 ? "s" : ""} where that did not hold ${leftOut > 1 ? "are" : "is"} left out.` : ""} The two speed columns share a scale. The app's heat policy was not in the loop.`}
+          lede="How fast the app's own engine writes the reply and reads the prompt, normally and with six cores taken out of use by hand, for each number of threads."
+          note={`Snapdragon phone A, Qwen3 4B, a 19-token prompt and up to 32 tokens of reply, both jobs at the same thread count, the guard off. Medians of three runs in each state, run in a shuffled order, each after a cooling gate. A run its 300 s watchdog stopped counts up to its last progress line; with cores out of use a run counts only if, in every sample taken once a second, the switches read on and each busy thread was last seen on core 0 or 1.${leftOut ? ` ${leftOut} paused run${leftOut > 1 ? "s" : ""} where that did not hold ${leftOut > 1 ? "are" : "is"} left out.` : ""} The two speed columns share a scale. The app's heat policy was not in the loop.`}
         >
           <div className="space-y-4">
             <p className="text-sm font-medium">Writing the reply (decode)</p>
@@ -291,7 +292,7 @@ export default function DecodeStall() {
           id="length"
           title="In a pause set by hand at a realistic length, writing stalled past two threads; reading slowed less"
           lede={`The same test on a ${grouped(1751)}-token prompt with up to 400 tokens of reply, about a typical reply in the conversations this study replayed: how fast the app's own engine writes, and how long it takes to read the whole prompt, normally and with six cores taken out of use by hand.`}
-          note={`Snapdragon phone F, Qwen3 4B, the guard off, each run after a cooling gate. Writing: ${real.reduce((n, r) => n + r.pairs.length, 0)} pairs, two at 1 to 3 threads and one at 4, 6 and 8, each a run with the cores taken out of use just after the reply began against one without, between the same token counts; at 3 threads and more the paused runs stopped at 300 s, having last reported ${Math.min(...lastTokens)} to ${Math.max(...lastTokens)} tokens, including those written before the pause, so their speed is over an early part of the reply. Reading: the whole prompt, ${Math.min(...real.map((r) => r.r.promptS.normal.length))} to ${Math.max(...real.map((r) => r.r.promptS.normal.length))} runs normally and ${Math.min(...real.map((r) => r.r.promptS.paused.length))} or ${Math.max(...real.map((r) => r.r.promptS.paused.length))} with the cores out of use from the start, medians. The runs with no pause warmed the board to ${realHeat.normal.xoMax[0]} to ${realHeat.normal.xoMax[1]} °C and had a CPU limit lowered by Android in ${100 - realHeat.normal.atMax[1]}% to ${100 - realHeat.normal.atMax[0]}% of their samples; the paused prompt runs stayed at ${realHeat.paused.xoMax[1]} °C or below with both limits at their maximum in every sample, so reading compares runs in different heat. A paused run counts only if its samples, about one a second, cover the pause with no gap over 5 s, all read the switches on and all show each busy thread last on core 0 or 1; a sampled check cannot show where a thread ran between samples. One run where samples showed two threads on cores 6 and 7 until about ${late.untilS} s after the switches read on is left out of writing.`}
+          note={`Snapdragon phone F, Qwen3 4B, the guard off, each run after a cooling gate. Writing: ${real.reduce((n, r) => n + r.pairs.length, 0)} pairs, two at 1 to 3 threads and one at 4, 6 and 8, each a run with the cores taken out of use just after the reply began against one without, between the same token counts; where two pairs were run, both speeds are their midpoint and Speed kept gives both, its bar at their midpoint. At 3 threads and more the paused runs stopped at 300 s, having last reported ${Math.min(...lastTokens)} to ${Math.max(...lastTokens)} tokens, including those written before the pause, so their speed is over an early part of the reply. Reading: the whole prompt, ${Math.min(...real.map((r) => r.r.promptS.normal.length))} to ${Math.max(...real.map((r) => r.r.promptS.normal.length))} runs normally and ${Math.min(...real.map((r) => r.r.promptS.paused.length))} or ${Math.max(...real.map((r) => r.r.promptS.paused.length))} with the cores out of use from the start, medians. The runs with no pause warmed the board to ${realHeat.normal.xoMax[0]} to ${realHeat.normal.xoMax[1]} °C and had a CPU limit lowered by Android in ${100 - realHeat.normal.atMax[1]}% to ${100 - realHeat.normal.atMax[0]}% of their samples; the paused prompt runs stayed at ${realHeat.paused.xoMax[1]} °C or below with both limits at their maximum in every sample, so reading compares runs in different heat. A paused run counts only if its samples, about one a second, cover the pause with no gap over 5 s, all read the switches on and all show each busy thread last on core 0 or 1. One run where samples showed two threads on cores 6 and 7 until about ${late.untilS} s after the switches read on is left out of writing.`}
         >
           <div className="space-y-4">
             <p className="text-sm font-medium">Writing the reply (decode)</p>
@@ -330,8 +331,8 @@ export default function DecodeStall() {
         <Figure
           id="placement"
           title="With six cores out of use, six threads share the two left"
-          lede={`Which thread each core ran, recorded by the phone's kernel over ${tr.paused.windowMs} ms of the app's own engine writing a reply with 6 threads, normally and with six cores taken out of use by hand.`}
-          note={`Snapdragon phone A, Qwen3 4B. The kernel's scheduler events (sched_switch) for 2 s of decode in each state; the lanes show ${tr.paused.windowMs} ms from ${tr.paused.fromMs} ms into each recording, every stretch at its true width, and the shares are over the whole 2 s. Grey is any other task: here mostly the lab's screen streaming, the graphics driver and USB. Each switch records whether the thread it took off could still run: a thread that waited by sleeping would leave blocked and need waking, and in both recordings no engine thread did either (${tr.paused.left.gaveUp + tr.normal.left.gaveUp} blocked, ${tr.paused.woken + tr.normal.woken} woken). A thread that gave its core up by yielding would also leave runnable, which the trace cannot tell apart.`}
+          lede={`Which thread each core ran, recorded by the phone's kernel over ${tr.paused.windowMs} ms of the app's own engine writing a reply with 6 threads, normally and with six cores taken out of use by hand. At 6 threads a token took about ${slowdown6} times as long.`}
+          note={`Snapdragon phone A, Qwen3 4B. The phone's kernel logs every time a core switches from one thread to another (its sched_switch events); we recorded 2 s of writing in each state, about 45 tokens normally. The lanes start ${grouped(tr.paused.fromMs)} ms in, every stretch at its true width, and the shares are over the whole 2 s. Grey is any other task: here mostly the lab's screen streaming, the graphics driver and USB. Each log entry says whether the thread taken off its core was still ready to run or had gone to sleep. In both recordings no engine thread ever went to sleep or had to be woken (${tr.paused.left.gaveUp + tr.normal.left.gaveUp} and ${tr.paused.woken + tr.normal.woken} times). A thread that handed its core over on purpose would also look ready to run, so the log cannot tell that apart.`}
         >
           <SchedTrace
             panels={[
@@ -343,7 +344,7 @@ export default function DecodeStall() {
               },
               {
                 title: "Six cores out of use",
-                caption: `All six on cores 0 and 1: ${coreLine(pausedCores[0])}, ${coreLine(pausedCores[1])}. In 2 s an engine thread was switched out ${grouped(tr.paused.left.taken)} times, against ${grouped(tr.normal.left.taken)} normally, still runnable every time: none left its core to sleep.`,
+                caption: `All six on cores 0 and 1: ${coreLine(pausedCores[0])}, ${coreLine(pausedCores[1])}. In 2 s an engine thread was switched out ${grouped(tr.paused.left.taken)} times, against ${grouped(tr.normal.left.taken)} normally.`,
                 parked: parkedCores,
                 ...tr.paused,
               },
@@ -353,111 +354,69 @@ export default function DecodeStall() {
 
         <Figure
           id="cause"
-          title="A finished thread keeps its core while the others wait for one"
-          lede={`A token is hundreds of small operations, whether written or read; between them, every thread waits at a checkpoint for the rest. The recording above shows no thread leaving its core to sleep, and in a profile most of the sampled CPU time with two cores left was in the function that contains that wait. At 6 threads a token took about ${slowdown6} times as long.`}
-          note={`A 6-thread decode's CPU time, sampled 1,000 times a second with six cores out of use and normally: Snapdragon test phone E, llama.cpp's benchmark tool, ${pdFix.profile.normalCores} cores busy on average normally and ${pdFix.profile.pausedCores} with six out of use. The samples were kept by function, so how that function's time splits between the wait and its other work is not known.`}
+          title="In a profile, most of the CPU time with two cores left went to the function that holds the wait"
+          lede="Where a 6-thread decode spent its CPU time, normally and with six cores taken out of use by hand."
+          note={`Sampled 1,000 times a second on Snapdragon test phone E, with llama.cpp's benchmark tool: ${pf.normalCores} cores busy on average normally and ${pf.pausedCores} with six out of use. The function is ggml_graph_compute_thread, which llama.cpp's checkpoint wait (ggml_barrier) is compiled into. The samples were kept by function, so how its time splits between the wait and its other work is not known.`}
         >
-          <div className="space-y-4">
-            <ThreadLife
-              steps={[
-                {
-                  when: "When the model loads",
-                  gist: "The app makes its threads once",
-                  picture: "made",
-                  detail: "Normally one set, kept and reused: as many as the larger of its two counts, for reading the prompt and writing the reply.",
-                },
-                {
-                  when: "For each token",
-                  gist: "Hundreds of small operations, one after another",
-                  picture: "ops",
-                  detail: `Llama 3.2 3B's plan for one token has ${pdStall.graphNodes} steps; some are skipped or combined when it runs. Reading a chunk of the prompt works the same way.`,
-                },
-                {
-                  when: "For each operation",
-                  gist: "Each thread does its slice, then waits at a checkpoint",
-                  picture: "checkpoint",
-                  detail: "Most operations are split one slice per thread, and the threads meet at a checkpoint between them. When every thread is done, all start the next.",
-                },
-                {
-                  when: "Between tokens",
-                  gist: "With no work, they check, then sleep",
-                  picture: "sleep",
-                  detail:
-                    "In llama.cpp's code, a thread with no new work checks for a short while, then sleeps. In the normal recording, about 45 tokens long, no engine thread left its core to sleep or was woken. A new thread count only picks how many of the set work.",
-                },
-              ]}
-              footnote="Writing the reply (decode) and reading the prompt (prefill) both work this way. On the 19-token prompt both lost most of their speed with more than two threads and six cores out of use; on the long prompt reading kept far more of its speed than writing. The two thread-count figures above show each."
-            />
-            <Stack
-              parts={["The function holding the wait", "Matrix and attention kernels"]}
-              colors={["#d9480f", "#2b44e6"]}
-              unsplit="Everything else"
-              rows={[
-                {
-                  label: "Normal",
-                  shares: [pdFix.profile.normalWait, pdFix.profile.normalKernels],
-                  unsplit: Math.round((100 - pdFix.profile.normalWait - pdFix.profile.normalKernels) * 10) / 10,
-                },
-                {
-                  label: "Six cores out of use",
-                  shares: [pdFix.profile.pausedWait, pdFix.profile.pausedKernels],
-                  unsplit: Math.round((100 - pdFix.profile.pausedWait - pdFix.profile.pausedKernels) * 10) / 10,
-                },
-              ]}
-            />
-          </div>
-        </Figure>
-
-        <Figure
-          id="benchmark"
-          title={`Nonstop benchmark work did reach the hard throttle, ${Math.round(benchmarkHeat.firstThrottle)} minutes in`}
-          lede="The board sensor through the benchmark run that logged the natural hard throttles: a warm-up, nine pairings of one model, then a second model, back to back with only 2-minute waits to cool."
-          note={`Snapdragon test phone C, 3 November: Qwen3 1.7B's warm-up and its nine pairings of CPU, GPU and NPU, then Qwen3 4B, ${Math.round(benchmarkHeat.minutes)} minutes in all. The sensor read ${benchmarkHeat.startC} °C at the start and ${benchmarkHeat.warmup.c} °C after the ${benchmarkHeat.warmup.minutes}-minute warm-up, and was logged every 2 seconds only from minute ${Math.round(benchmarkHeat.denseFrom)}, so the line starts there. Mean of each 30 s.`}
-        >
-          <TimeLines
-            series={[{ name: "Benchmark, nonstop", points: benchmarkHeat.points, color: 3 }]}
-            xMin={60}
-            xMax={160}
-            xStep={20}
-            yMin={40}
-            yMax={80}
-            yStep={10}
-            unit="°C"
-            xLabel="Minutes into the run"
-            hover="Minute {x} of the run"
-            hoverUnit="°C"
-            summary={`The board sensor through a nonstop benchmark run: it reached ${pdTrigger.onC} °C ${Math.round(benchmarkHeat.firstThrottle)} minutes in, and the hard throttle came on ${benchmarkHeat.throttles.length} times.`}
-            rule={{ y: pdTrigger.onC, label: `Hard throttle trips at ${pdTrigger.onC} °C` }}
-            spans={{ at: benchmarkHeat.throttles, label: "Hard throttle on" }}
-            stops={[70, 80, 90, 100, 110, 120, 130, 140, 150]}
-            digits={1}
+          <Stack
+            parts={["The function holding the wait", "Matrix and attention kernels"]}
+            colors={["#d9480f", "#2b44e6"]}
+            unsplit="Everything else"
+            rows={[
+              {
+                label: "Normal",
+                shares: [pf.normalWait, pf.normalKernels],
+                unsplit: Math.round((100 - pf.normalWait - pf.normalKernels) * 10) / 10,
+              },
+              {
+                label: "Six cores out of use",
+                shares: [pf.pausedWait, pf.pausedKernels],
+                unsplit: Math.round((100 - pf.pausedWait - pf.pausedKernels) * 10) / 10,
+              },
+            ]}
           />
         </Figure>
 
         <Figure
-          id="use"
-          title="No chat session was seen to reach the hard throttle"
-          lede="The board sensor that trips the hard throttle, through three chat sessions on one Snapdragon phone and three more run back to back on another."
-          note={`Mean of each 30 s. Phones D and A in the rack, screen on, Qwen3 4B, 4 threads, the guard on, the study's nine conversations with each reply kept in the history. On phone A each session started the moment the one before ended, at minutes ${longSession.starts[1]} and ${longSession.starts[2]}, so that line counts from the first session's start; none of the phone's eleven switches of this kind was seen on in any of its ${grouped(longSession.samples)} samples, about one a second, though a crossing shorter than the gap between samples would not show. The benchmark run above did reach the trip.`}
+          id="yield"
+          title="Making waiting threads give up their core ended the stall but slowed normal replies"
+          lede="llama.cpp changed so that a thread waiting at a checkpoint gives up its core after a set number of checks: how fast it wrote with six cores out of use, and normally against the unchanged code."
+          note={`llama.cpp's benchmark on the same three turns of Qwen3 4B: the changed waits on phones E and D with 6 or 4 threads, the unchanged code with 2 threads against 6 on phone B. The change gives the core up with sched_yield. Normally, after 10,000 checks it slowed some turns to ${y.normal10kShare[0]}% to ${y.normal10kShare[1]}% of the unchanged speed and left the others alone; after 1,000,000 it was within run-to-run variation. The 2-thread row is against 6 threads, ${range(y.normal2)} against ${range(y.normal6)} tok/s. A number of checks between the two was not tried.`}
         >
-          <TimeLines
-            series={[
-              ...sessionHeat.map((s) => ({ name: s.pause === "none" ? "No break" : `${s.pause} between turns`, points: s.points })),
-              { name: "No break, 3 in a row", points: longSession.points },
+          <Aligned
+            label="The wait"
+            head={["Writing, six cores out of use", "Writing normally, against unchanged"]}
+            rows={[
+              {
+                label: "Unchanged, 6 threads: never gives up its core",
+                cells: [
+                  { value: 0, shown: "no turn finished in 300 s" },
+                  { value: 100, shown: "100%" },
+                ],
+              },
+              {
+                label: "Gives it up after 10,000 checks",
+                on: true,
+                cells: [
+                  { value: y.paused10k[1], low: y.paused10k[0], shown: `${range(y.paused10k)} tok/s` },
+                  { value: y.normal10kShare[1], low: y.normal10kShare[0], shown: `${y.normal10kShare[0]}% to ${y.normal10kShare[1]}%` },
+                ],
+              },
+              {
+                label: "Gives it up after 1,000,000 checks",
+                cells: [
+                  { value: y.paused1m[1], low: y.paused1m[0], shown: `${range(y.paused1m)} tok/s` },
+                  { value: 100, shown: "about 100%" },
+                ],
+              },
+              {
+                label: "Unchanged, 2 threads",
+                cells: [
+                  { value: y.stockPaused2, shown: `${y.stockPaused2} tok/s` },
+                  { value: twoOfSix, shown: `${twoOfSix}% of 6 threads` },
+                ],
+              },
             ]}
-            xMax={100}
-            xStep={20}
-            yMin={30}
-            yMax={80}
-            yStep={10}
-            unit="°C"
-            xLabel="Minutes since the session began"
-            hover="Minute {x}"
-            hoverUnit="°C"
-            summary={`The XO thermistor through chat sessions: with 30 s between turns it peaked at ${sessionHeat[0].peak} °C, with 5 s at ${sessionHeat[1].peak}, with none at ${sessionHeat[2].peak}, and through three with none back to back, ${Math.round(longSession.minutes)} minutes, at ${longSession.peak}; the hard throttle trips at ${pdTrigger.onC}.`}
-            rule={{ y: pdTrigger.onC, label: `Hard throttle trips at ${pdTrigger.onC} °C` }}
-            stops={[0, 10, 20, 30, 40, 50, 60, 70, 80, 90]}
-            digits={1}
           />
         </Figure>
 
@@ -465,7 +424,7 @@ export default function DecodeStall() {
           id="forced"
           title="In two throttles forced by heat, the run with the guard kept writing"
           lede="Tokens written after the phone took six cores out of use on its own, in two runs heated until it did: one without the guard, one with it."
-          note={`Snapdragon phone A, Qwen3 4B, 4 threads, a 19-token prompt and up to 256 tokens. Heated with busy loops and memory-copy loops at full brightness: ${ft.off.heatMinutes} minutes from ${ft.off.heatFromC} °C for the run without the guard, ${ft.on.heatMinutes} from ${ft.on.heatFromC} for the one with it. The cores were first seen out of use at ${ft.off.onC.toFixed(2)} and ${ft.on.onC.toFixed(2)} °C and back below 70 °C, ${ft.off.pauseS} and ${ft.on.pauseS} s later. Reading the prompt took ${secs(ft.off.promptMs)} and ${secs(ft.on.promptMs)} s, against about 0.2 cool, where the same work ran at ${coolRange} tokens a second. One run each on one phone, from separate heats, stopped at 256 tokens; the heaters stopped when a switch was seen on, so these pause lengths say nothing of how long the model's own load would keep one going. The lines step to each logged progress count, about four a second.`}
+          note={`Snapdragon phone A, Qwen3 4B, 4 threads, a 19-token prompt and up to 256 tokens. The cores were first seen out of use at ${ft.off.onC.toFixed(2)} and ${ft.on.onC.toFixed(2)} °C and back below 70 °C, ${ft.off.pauseS} and ${ft.on.pauseS} s later. The run without the guard reached ${offEnd[1]} tokens ${onEnd[0] - offEnd[0]} s before the run with it because its cores came back ${ft.on.pauseS - ft.off.pauseS} s sooner; with a 30 s pause set by hand, replies with the guard finished in ${range(g.shortPauseOn)} s against ${range(g.shortPauseOff)} s without (Every number). The heaters stopped when a switch was seen on, so these pause lengths say nothing of how long the model's own load would keep one going. The lines step to each logged progress count, about four a second.`}
         >
           <TimeLines
             series={[
@@ -489,10 +448,119 @@ export default function DecodeStall() {
         </Figure>
 
         <Figure
+          id="pause"
+          title="With six cores out of use, the guard keeps the reply going"
+          lede="Tokens written after six cores were taken out of use by hand, 10 seconds into a reply, with an earlier build of the guard and without."
+          note={`Snapdragon test phone D, Qwen3 4B, 4 threads, a ${grouped(1751)}-token prompt, the six cores kept out of use to the end. The guard fell back to 2 threads ${Math.round(heldFall.at)} s in; each flat step in its line after that is a try at 4 threads, which with the cores still out stalled for one step of ${g.tryCostS[0]} to ${g.tryCostS[1]} s before it fell back again. The run without it wrote ${unguarded} tokens before its watchdog stopped it.`}
+        >
+          <TimeLines
+            series={[
+              { name: "With the guard", points: heldPause.with.points },
+              { name: "Without it", points: heldPause.without.points },
+            ]}
+            xMax={300}
+            xStep={60}
+            yMax={1000}
+            yStep={250}
+            unit="Tokens"
+            xLabel="Seconds since six cores went out of use"
+            hover="{x} s after the cores went out of use"
+            hoverUnit="tokens written"
+            summary={`Tokens written through a hard throttle set by hand: with the guard the count climbs to ${heldPause.with.points.at(-1)![1]}; without it, to ${unguarded}.`}
+            band={{ from: 0, to: 300, label: "Six cores out of use" }}
+            marker={{ series: "With the guard", x: heldFall.at, label: "Falls back to 2 threads" }}
+            stops={[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300]}
+          />
+        </Figure>
+
+        <Figure
+          id="return"
+          title="With the pause set by hand on a Snapdragon 8 Gen 2, the early try came back within about a second"
+          lede="How long after the cores came back the app's engine was writing with 4 threads again: with the guard trying as soon as its steps speed up, and with only its try every 30 s."
+          note={`Snapdragon 8 Gen 2, Qwen3 4B, a ${grouped(1751)}-token prompt, the phone's own pause switch set by hand for 30 s. Bars marked "ms marker" are timed from a log line written just after the switch, to the millisecond; the others are approximate, measured from a whole-second timestamp logged after the switch. In pauses that stayed for about 9 minutes, the early try made ${span(heldEarly.map((r) => r.earlyTries))} false try in each run beside its ${span(heldEarly.map((r) => r.tries - r.earlyTries))} scheduled ones (${span(heldTimer.map((r) => r.tries))} with the schedule alone), each a stalled step of about ${Math.round(Math.min(...heldEarly.flatMap((r) => r.failedMs)) / 1000)} to ${Math.round(Math.max(...heldEarly.flatMap((r) => r.failedMs)) / 1000)} s; with no pause it made ${quiet.tries === 0 ? "none" : quiet.tries}.`}
+        >
+          <Aligned
+            label="Run"
+            head={["Back to 4 threads"]}
+            rows={returns.map((r, i) => {
+              const n = returns.slice(0, i + 1).filter((x) => x.early === r.early).length;
+              return {
+                label: `${r.early ? "Early try" : "30 s schedule only"}, run ${n}${r.exact ? ", ms marker" : ", approx."}`,
+                on: r.early,
+                cells: [{ value: r.backS!, shown: `${r.backS!.toFixed(1)} s` }],
+              };
+            })}
+          />
+        </Figure>
+
+        <Figure
+          id="benchmark"
+          title={`Nonstop benchmark work did reach the hard throttle, ${Math.round(benchmarkHeat.firstThrottle)} minutes in`}
+          lede="The board sensor through the benchmark run that logged the natural hard throttles."
+          note={
+            <>
+              Snapdragon test phone C, 3 November: Qwen3 1.7B&apos;s warm-up and its nine pairings of CPU, GPU and NPU from the{" "}
+              <Go href="/research/prefill-decode/" className="underline decoration-ink/30 underline-offset-4 hover:decoration-ink">
+                prefill and decode study
+              </Go>
+              , then Qwen3 4B, back to back with only 2-minute waits to cool, {Math.round(benchmarkHeat.minutes)} minutes in all. The sensor read {benchmarkHeat.startC} °C at the start and {benchmarkHeat.warmup.c} °C after the{" "}
+              {benchmarkHeat.warmup.minutes}-minute warm-up, and was logged every 2 seconds only from minute {Math.round(benchmarkHeat.denseFrom)}, so the line starts there. Mean of
+              each 30 s.
+            </>
+          }
+        >
+          <TimeLines
+            series={[{ name: "Benchmark, nonstop", points: benchmarkHeat.points, color: 3 }]}
+            xMin={60}
+            xMax={160}
+            xStep={20}
+            yMin={40}
+            yMax={80}
+            yStep={10}
+            unit="°C"
+            xLabel="Minutes into the run"
+            hover="Minute {x} of the run"
+            hoverUnit="°C"
+            summary={`The board sensor through a nonstop benchmark run: it reached ${pdTrigger.onC} °C ${Math.round(benchmarkHeat.firstThrottle)} minutes in, and the hard throttle came on ${benchmarkHeat.throttles.length} times.`}
+            rule={{ y: pdTrigger.onC, label: `Hard throttle trips at ${pdTrigger.onC} °C` }}
+            spans={{ at: benchmarkHeat.throttles, label: "Hard throttle on" }}
+            stops={[70, 80, 90, 100, 110, 120, 130, 140, 150]}
+            digits={1}
+          />
+        </Figure>
+
+        <Figure
+          id="use"
+          title="The trip sensor through six chat sessions"
+          lede="The board sensor that trips the hard throttle, through three chat sessions on one Snapdragon phone and three more run back to back on another."
+          note={`Mean of each 30 s. Phones D and A in the rack, screen on, Qwen3 4B, 4 threads, the guard on, the study's nine conversations with each reply kept in the history. The guard logged no fallback in any of the ${pdFix.sessionTurns} turns of chat, on phones D and A and the POCO. On phone A each session started the moment the one before ended, at minutes ${longSession.starts[1]} and ${longSession.starts[2]}, so that line counts from the first session's start; its closest point to the trip was ${longSession.peak} °C, and none of the phone's eleven switches of this kind was seen on in any of its ${grouped(longSession.samples)} samples, about one a second, though a crossing shorter than the gap between samples would not show.`}
+        >
+          <TimeLines
+            series={[
+              ...sessionHeat.map((s) => ({ name: s.pause === "none" ? "No break" : `${s.pause} between turns`, points: s.points })),
+              { name: "No break, 3 in a row", points: longSession.points },
+            ]}
+            xMax={100}
+            xStep={20}
+            yMin={30}
+            yMax={80}
+            yStep={10}
+            unit="°C"
+            xLabel="Minutes since the session began"
+            hover="Minute {x}"
+            hoverUnit="°C"
+            summary={`The XO thermistor through chat sessions: with 30 s between turns it peaked at ${sessionHeat[0].peak} °C, with 5 s at ${sessionHeat[1].peak}, with none at ${sessionHeat[2].peak}, and through three with none back to back, ${Math.round(longSession.minutes)} minutes, at ${longSession.peak}; the hard throttle trips at ${pdTrigger.onC}.`}
+            rule={{ y: pdTrigger.onC, label: `Hard throttle trips at ${pdTrigger.onC} °C` }}
+            stops={[0, 10, 20, 30, 40, 50, 60, 70, 80, 90]}
+            digits={1}
+          />
+        </Figure>
+
+        <Figure
           id="cost"
           title="A fixed 2 threads costs more on MediaTek"
           lede="2 threads against 4 with no cores taken out of use, at the same realistic reply length on both phones."
-          note={`Medians of two runs each, a ${grouped(1751)}-token prompt and up to ${grouped(1024)} tokens of reply: Snapdragon phone D, and a POCO X8 Pro Max on USB power.`}
+          note={`Medians of two runs each, a ${grouped(1751)}-token prompt and up to ${grouped(1024)} tokens of reply: Snapdragon phone D, and a POCO X8 Pro Max on USB power. The Snapdragon's other test disagrees with phone D on writing: there 2 threads wrote ${signed(twoVsFourA)} than 4 on phone A's 19-token prompt (medians of three).`}
         >
           <PairBars
             a="Snapdragon 8 Elite Gen 5"
@@ -520,8 +588,18 @@ export default function DecodeStall() {
         <More
           id="numbers"
           title="Every number"
-          summary="The guard's runs, the llama.cpp waits, where the threads ran, the app's rules, the six natural throttles, every chat session and the thread counts"
+          summary="How the app picks its threads, the guard's runs, where the threads ran, the six natural throttles, every chat session and the thread counts"
         >
+          <Table
+            label="How many threads the app picks"
+            head={["When", "Writing the reply (decode)", "Reading the prompt (prefill)"]}
+            min="36rem"
+            rows={rules.map((r) => [r.when, r.write, r.read])}
+          />
+          <Note>
+            The app&apos;s rules, from its heat policy and its stall guard. Before each reply, half the cores, never under 2 or over 6. Warm is Android&apos;s light or moderate heat
+            status, hot is severe, very hot is critical or worse.
+          </Note>
           <Table
             label="The guard against six cores taken out of use by hand"
             head={["Six cores out of use", "With the guard", "Without it", "What the guard did"]}
@@ -536,7 +614,7 @@ export default function DecodeStall() {
               [
                 "For 30 seconds, mid-reply",
                 `Reply written in ${g.shortPauseOn[0]} to ${g.shortPauseOn[1]} s`,
-                `${g.shortPauseOff[0]} to ${g.shortPauseOff[1]} s`,
+                `${range(g.shortPauseOff)} s`,
                 `Fell back ${g.fellBackShortS[0]} to ${g.fellBackShortS[1]} s in; back to 4 threads ${g.returnedAfterS[0]} to ${g.returnedAfterS[1]} s after it ended`,
               ],
               [
@@ -552,39 +630,11 @@ export default function DecodeStall() {
             end, three and two for cores out of use for 30 seconds. In the latest 30-second run the guard fell back {Math.round(shortFall.at)} s in and was back{" "}
             {Math.round(shortBack.at - shortPause.pauseSeconds.with)} s after the cores came back, at its first try.
           </Note>
-          <Table
-            label="The wait inside llama.cpp"
-            head={["The wait", "Decode with six cores out of use", "Decode normally"]}
-            min="40rem"
-            rows={[
-              ["Stock: never gives up its core", "No turn finished in 300 s with 6 threads", "Stock"],
-              [
-                "Gives it up after 10,000 checks",
-                `${range(y.paused10k)} tok/s with 6 or 4 threads`,
-                `${y.normal10kShare[0]}% to ${y.normal10kShare[1]}% of stock on the turns it slowed; others unchanged`,
-              ],
-              ["Gives it up after 1,000,000 checks", `${range(y.paused1m)} tok/s with 6 and 4 threads`, "Within run-to-run variation of stock"],
-              ["Stock, with 2 threads", `${y.stockPaused2} tok/s`, `${twoOfSix}% of 6 threads (${range(y.normal2)} against ${range(y.normal6)} tok/s)`],
-            ]}
-          />
-          <Note>
-            The benchmark on the same three turns of Qwen3 4B: the changed waits on phones E and D, stock 2 against 6 threads on phone B. A budget between the two was not tried.
-          </Note>
           <Note>
             The scheduler traces (phone A, 2 s each): normally the six engine threads ran in {grouped(tr.normal.stretches.count)} stretches with a median of{" "}
             {tr.normal.stretches.medianMs} ms; with six cores out of use, in {grouped(tr.paused.stretches.count)} with a median of {tr.paused.stretches.medianMs} ms. Then cores 0
             and 1 ran engine threads {pct(tr.paused.cores[0].engine)}% and {pct(tr.paused.cores[1].engine)}% of the time and other tasks {pct(tr.paused.cores[0].other)}% and{" "}
-            {pct(tr.paused.cores[1].other)}%, and cores 2 to 7 logged {tr.paused.cores.slice(2).every((c) => c.events === 0) ? "no switch at all" : "a few switches"}. An engine
-            thread was switched out {grouped(tr.normal.left.taken)} times normally and {grouped(tr.paused.left.taken)} times with six cores out of use, still runnable every time;
-            it left blocked {tr.normal.left.gaveUp + tr.paused.left.gaveUp} times and was woken {tr.normal.woken + tr.paused.woken} times. An earlier run on phone B, with
-            llama.cpp&apos;s own benchmark and the phone&apos;s own throttles, sampled every 2 s, put the six on cores 0 and 1 at a median{" "}
-            {Math.round(threadPlacement.paused.share * 100)}% of a core each.
-          </Note>
-          <Note>
-            The app&apos;s rules. Before each reply, half the cores, never under 2 or over 6. Warm is Android&apos;s light or moderate heat status, hot is severe, very hot is
-            critical or worse. A slow step takes over a quarter of a second and more than 8 times the recent normal step, or more than 2 s over it; before the guard has seen enough
-            steps, any step over 1.5 s. A try comes after at least four steps at 2 threads, and keeps the planned count if its step is within 3 times the recent 2-thread step and
-            within 2 s of it. A fallback carries over to later replies until a try works, which restores both counts.
+            {pct(tr.paused.cores[1].other)}%, and cores 2 to 7 logged {tr.paused.cores.slice(2).every((c) => c.events === 0) ? "no switch at all" : "a few switches"}.
           </Note>
           <Table
             label="Six natural hard throttles, logged every 2 seconds"
@@ -597,8 +647,9 @@ export default function DecodeStall() {
             The NPU kept writing through its throttle.
           </Note>
           <Note>
-            An earlier run on phone B recorded where the threads ran: during hard throttles the busy ones were on cores 0 and 1 in 99.7% of samples, against all 8 cores the rest of
-            the time. A sample shows only the last core a thread ran on.
+            An earlier run on phone B, with llama.cpp&apos;s own benchmark and the phone&apos;s own throttles, sampled every 2 s, recorded where the threads ran: during hard
+            throttles the busy ones were on cores 0 and 1 in 99.7% of samples, at a median {Math.round(threadPlacement.paused.share * 100)}% of a core each, against all 8 cores
+            the rest of the time. A sample shows only the last core a thread ran on.
           </Note>
           <Table
             label="The hard throttle forced by heat"
@@ -628,7 +679,7 @@ export default function DecodeStall() {
             Snapdragon phone A, the build with the guard&apos;s final rules. The edges of each stretch come from a log read about once a second. In a third run with the guard,
             started after the cores had come back (board at {ft.afterTrip.xo} °C), a decode step took {(ft.afterTrip.stepMs / 1000).toFixed(1)} s against a normal{" "}
             {ft.afterTrip.normalMs} ms with none of the eleven switches seen on in the {ft.afterTrip.sampled} samples during the stall, while the hottest CPU sensor fell from{" "}
-            {ft.afterTrip.cpuBefore} to {ft.afterTrip.cpuLow} °C; the guard fell back, and the cause is not known.
+            {ft.afterTrip.cpuBefore} to {ft.afterTrip.cpuLow} °C; the guard fell back.
           </Note>
           <Table
             label="Chat sessions against the throttle"
@@ -637,8 +688,8 @@ export default function DecodeStall() {
             rows={pdFix.sessions.map((r) => [r.phone, r.pause, `${r.turns} in ${r.minutes} min`, r.peak, r.hard, r.decode.toFixed(1), r.first])}
           />
           <Note>
-            The POCO&apos;s rows give Android&apos;s thermal status, since an app cannot read its throttle; it was charging. The two-minute first tokens followed a cache miss of{" "}
-            {pdFix.cacheMiss.tokens} tokens whose cause was not traced.
+            XO is the board sensor that trips the hard throttle. The POCO&apos;s rows give Android&apos;s thermal status, since an app cannot read its throttle.
+            The two-minute first tokens followed a cache miss of {pdFix.cacheMiss.tokens} tokens whose cause was not traced.
           </Note>
           <Table
             label="2 threads against 4, no cores taken out of use"
@@ -663,14 +714,11 @@ export default function DecodeStall() {
             ])}
           />
           <Note>
-            Snapdragon phone F, a {grouped(1751)}-token prompt and up to 400 tokens; the table lists the measurements counted. Reading is the engine&apos;s time to read the whole
-            prompt; normally means runs with no cores out of use and runs where they went out of use only after reading. Writing pairs a run with the cores out of use from just
-            after the reply began with one without, between the same token counts; the paused window starts at its first progress line at least 1 s after the switches were written.
-            The logs keep counts, not the tokens, so that the two replies matched is not shown. * against the first round&apos;s normal run, which the second round did not reach.
-            In the run left out, two threads were seen on cores 6 and 7 for about {late.untilS} s after the switches read on, while it wrote tokens {late.early.from} to{" "}
-            {late.early.to} at {late.early.rate} tok/s; measured after that, it wrote {late.after!.paused} tok/s against {late.after!.normal}, as the first round&apos;s 4-thread
-            run did. In the runs with no pause both CPU limits were at their maximum in {realHeat.normal.atMax[0]}% to {realHeat.normal.atMax[1]}% of samples; in the paused prompt
-            runs, in all of them.
+            Snapdragon phone F, a {grouped(1751)}-token prompt and up to 400 tokens; the table lists the measurements counted. For reading, normally means runs with no cores out of
+            use and runs where they went out of use only after reading. In writing, the paused window starts at its first progress line at least 1 s after the switches were
+            written. The logs keep counts, not the tokens, so that a pair&apos;s two replies matched is not shown. * against the first round&apos;s normal run, which the second
+            round did not reach. The run left out wrote tokens {late.early.from} to {late.early.to} at {late.early.rate} tok/s while two threads were on cores 6 and 7; measured
+            after that, it wrote {late.after!.paused} tok/s against {late.after!.normal}, as the first round&apos;s 4-thread run did.
           </Note>
           <Note>
             The thread count also changes the text: 6 threads against 2 changed {pdFix.agreement.changed} of {pdFix.agreement.of} replies, while the same count gave identical
@@ -682,17 +730,18 @@ export default function DecodeStall() {
       <Section id="method" title="How we ran it">
         <Rows>
           <Row label="Phones">
-            {pdPhone.soc} phones A, B, C, D, E and F, Qualcomm&apos;s reference design, in Qualcomm Device Cloud&apos;s rack, root shell, AC power, 3 to 11 November 2026. A POCO X8
-            Pro Max (MediaTek Dimensity 9500s) on USB power for two sessions and 2 threads against 4. Their specifications are in{" "}
+            {pdPhone.soc} phones A, B, C, D, E and F, Qualcomm&apos;s reference design, in Qualcomm Device Cloud&apos;s rack, root shell, AC power, 3 to 11 November 2026. A
+            Snapdragon 8 Gen 2 (SM8550) phone for the early-return test only, its own pause switch set by hand, which leaves its three little cores. A POCO X8 Pro Max (MediaTek
+            Dimensity 9500s) on USB power for two sessions and 2 threads against 4. The Snapdragon 8 Elite Gen 5&apos;s and the POCO&apos;s specifications are in{" "}
             <a href="#phones" className="underline decoration-ink/30 underline-offset-4 hover:decoration-ink">
-              the first figure
+              the first figure of the results
             </a>
             .
           </Row>
           <Row label="Cores out of use">
-            The phone does it on its own at 78 °C. For the tests we flipped the same two switches by hand after letting the phone cool, as root on the rack phones, which an app
-            cannot do, and checked in samples about a second apart that work then ran only on cores 0 and 1; samples cannot rule out work on other cores between them. Twice, on
-            phone A, we heated it with busy loops and memory-copy loops until the switches came on by themselves.
+            For the tests we flipped the phone&apos;s own two switches by hand after letting the phone cool, as root on the rack phones, which an app cannot do, and checked in
+            samples about a second apart that work then ran only on cores 0 and 1; samples cannot rule out work on other cores between them. Twice, on phone A, we heated it with
+            busy loops and memory-copy loops at full brightness until the switches came on by themselves.
           </Row>
           <Row label="Runtime">
             llama.cpp&apos;s benchmark, built from {pdPhone.llamacpp}, on B and C for the natural-heat runs, on B for the first runs by hand, and on E and D for the profile and the
@@ -701,10 +750,10 @@ export default function DecodeStall() {
           </Row>
           <Row label="Model">Qwen3 4B in Q4_0 for every run set up for this post; the six logged throttles came from the matrix, on Qwen3 1.7B and 4B.</Row>
           <Row label="The guard">
-            Two slow steps in a row (over a quarter of a second, and more than 8 times the recent normal step or more than 2 s over it) drop decode and prompt reading to 2 threads;
-            after at least 30 s and four steps at 2 threads it tries its count again, or at once when two 2-thread steps in a row come 1.6 times faster than usual, which in two
-            runs on a Snapdragon 8 Gen 2, with the pause set by hand, came back 0.3 and 0.4 s after a log marker written just after the switch, against about 14 to 22 s on the
-            schedule alone. Codex reviewed it ten times.
+            Two slow steps in a row (over a quarter of a second, and more than 8 times the recent normal step or more than 2 s over it; before the guard has seen enough steps,
+            any step over 1.5 s) drop decode and prompt reading to 2 threads. After at least four steps at 2 threads it tries its count again every 30 s, or at once when two
+            2-thread steps in a row come 1.6 times faster than usual; a try keeps the planned count if its step is within 3 times the recent 2-thread step and within 2 s of it.
+            A fallback carries over to later replies until a try works, which restores both counts.
           </Row>
         </Rows>
       </Section>
@@ -712,11 +761,12 @@ export default function DecodeStall() {
       <Section id="limits" title="Limits">
         <Rows>
           <Row label="One chip">
-            Taking cores out of use is a Qualcomm mechanism, measured on the SM8850 only. The MediaTek phone checked what 2 threads cost and that the guard stays quiet.
+            Taking cores out of use is a Qualcomm mechanism. The stall, the guard&apos;s fall-back and the chat sessions against the hard throttle were measured on the SM8850
+            only, and the early return to 4 threads only on an SM8550, with its own pause switch. The MediaTek phone checked what 2 threads cost and, in two chat sessions,
+            that the guard stays quiet.
           </Row>
           <Row label="Cores taken out by hand">
-            The final rules have met cores out of use once, in a throttle forced by heat rather than by chat, on one phone, a 19-token prompt and 256 tokens, against one run
-            without the guard from a separate heat; the runs with cores taken out by hand used earlier builds. One of {g.pausesSet} attempts by hand did not hold and two more
+            The final rules have met cores out of use once, in a throttle forced by heat rather than by chat; the runs with cores taken out by hand used earlier builds. One of {g.pausesSet} attempts by hand did not hold and two more
             probably did not; those runs are left out.
           </Row>
           <Row label="What the guard misses">
@@ -726,9 +776,7 @@ export default function DecodeStall() {
             the phone&apos;s eleven switches of this kind and once when it read all eleven; the cause is not known.
           </Row>
           <Row label="The sessions">
-            Rack phones and a phone on a desk, not in a hand or a pocket. The longest, {Math.round(longSession.minutes)} minutes with no break on phone A, came within{" "}
-            {(pdTrigger.onC - longSession.peak).toFixed(1)} °C of the trip with no switch seen on; gaps between samples could hide a brief crossing, and a longer session, a warmer
-            room or a phone in a hand was not tested.
+            Rack phones and a phone on a desk, not in a hand or a pocket; a longer session or a warmer room was not tested.
           </Row>
           <Row label="Not measured">Energy and battery; which version of a reply the thread count changed is better.</Row>
         </Rows>

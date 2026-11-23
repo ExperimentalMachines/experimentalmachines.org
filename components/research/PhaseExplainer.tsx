@@ -74,7 +74,7 @@ export function PhaseExplainer({ example, pairing }: { example: PhaseExample; pa
             <Reading />
           </div>
           <p className="mt-3 text-sm leading-5 text-ink-soft">
-            The prompt goes through the model a large batch of tokens at a time: a lot of arithmetic at once, the work GPUs and NPUs are built for. Whether they beat the CPU at it is what we measured.
+            The prompt goes through the model a large batch of tokens (words or parts of words) at a time: a lot of arithmetic at once, the work GPUs and NPUs are built for. Whether they beat the CPU at it is what we measured.
           </p>
           <p className="mt-3 text-sm">
             <span className="display text-2xl tabular-nums">{Math.round(e.prefillTokS)}</span> tokens read a second
@@ -97,16 +97,24 @@ export function PhaseExplainer({ example, pairing }: { example: PhaseExample; pa
         <p className="text-sm">
           One turn: about {Math.round(e.promptTokens)} prompt tokens read, {Math.round(e.replyTokens)} reply tokens written
         </p>
-        <div className="mt-3 flex h-7 w-full overflow-hidden rounded-md text-xs leading-7" aria-hidden>
-          <span className="whitespace-nowrap px-2 text-white" style={{ width: `${100 * (1 - e.decodeShare)}%`, minWidth: "4.5rem", backgroundColor: from }}>
+        {/* Drawn at the true shares, with the labels beside the bar: a label inside a 6% segment had forced it
+            to a quarter of the bar on a phone (owner review, 2026-11-22). */}
+        <div className="mt-3 flex h-4 w-full gap-0.5 overflow-hidden rounded-md" aria-hidden>
+          <span style={{ width: `${100 * (1 - e.decodeShare)}%`, minWidth: 2, backgroundColor: from }} />
+          <span style={{ width: `${100 * e.decodeShare}%`, backgroundColor: to }} />
+        </div>
+        <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs tabular-nums">
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: from }} />
             reading {Math.round(100 * (1 - e.decodeShare))}%
           </span>
-          <span className="whitespace-nowrap px-2 text-white" style={{ width: `${100 * e.decodeShare}%`, backgroundColor: to }}>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: to }} />
             writing {Math.round(100 * e.decodeShare)}% of the time
           </span>
-        </div>
+        </p>
         <p className="mt-3 text-sm leading-5 text-ink-soft">
-          {e.where}: reading ran {Math.round(ratio)}× faster per token than writing, so the reply took most of the turn.
+          {e.where}: reading ran {Math.round(ratio)}× faster per token than writing.
         </p>
       </div>
       {pairing && (

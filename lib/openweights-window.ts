@@ -160,3 +160,105 @@ export const windowRatio: WindowRatio[] = [
   { file: "Qwen3-1.7B-8da4w-2k", prefill: "1.000 (1.000 to 1.000)", decode: "1.000 (1.000 to 1.000)", turns: 6 },
   { file: "Qwen3-1.7B-8da4w-32k", prefill: "0.941 (0.793 to 0.982)", decode: "0.953 (0.835 to 1.012)", turns: 6 },
 ];
+
+// Every turn of the fixed-prompt speed probe, read from its log (openweights
+// studies/on-device-evals/runs/window-probe.log, ce51bda): each file loaded twice in
+// interleaved passes, three turns a load. Pairing each turn with the same pass and turn of
+// the model's smallest window reproduces every median and range in windowRatio above.
+export type WindowTurn = { file: string; pass: number; turn: number; prefill: number; decode: number };
+export const windowTurns: WindowTurn[] = [
+  { file: "LFM2.5-1.2B-Instruct-8da4w-2k", pass: 1, turn: 0, prefill: 328.5, decode: 40.2 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-2k", pass: 1, turn: 1, prefill: 343.8, decode: 40.7 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-2k", pass: 1, turn: 2, prefill: 339.9, decode: 41.0 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-4k", pass: 1, turn: 0, prefill: 330.4, decode: 39.8 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-4k", pass: 1, turn: 1, prefill: 339.4, decode: 40.6 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-4k", pass: 1, turn: 2, prefill: 341.8, decode: 41.0 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-8k", pass: 1, turn: 0, prefill: 327.0, decode: 40.1 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-8k", pass: 1, turn: 1, prefill: 344.6, decode: 40.5 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-8k", pass: 1, turn: 2, prefill: 341.4, decode: 41.1 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-16k", pass: 1, turn: 0, prefill: 328.7, decode: 39.8 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-16k", pass: 1, turn: 1, prefill: 343.7, decode: 40.6 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-16k", pass: 1, turn: 2, prefill: 345.3, decode: 40.5 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-32k", pass: 1, turn: 0, prefill: 329.2, decode: 40.1 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-32k", pass: 1, turn: 1, prefill: 343.4, decode: 40.4 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-32k", pass: 1, turn: 2, prefill: 342.5, decode: 40.7 },
+  { file: "LFM2.5-2.6B-8da4w-2k", pass: 1, turn: 0, prefill: 148.7, decode: 19.4 },
+  { file: "LFM2.5-2.6B-8da4w-2k", pass: 1, turn: 1, prefill: 152.7, decode: 19.4 },
+  { file: "LFM2.5-2.6B-8da4w-2k", pass: 1, turn: 2, prefill: 142.7, decode: 17.1 },
+  { file: "LFM2.5-2.6B-8da4w-4k", pass: 1, turn: 0, prefill: 149.0, decode: 19.5 },
+  { file: "LFM2.5-2.6B-8da4w-4k", pass: 1, turn: 1, prefill: 152.7, decode: 18.5 },
+  { file: "LFM2.5-2.6B-8da4w-4k", pass: 1, turn: 2, prefill: 142.0, decode: 16.8 },
+  { file: "LFM2.5-2.6B-8da4w-8k", pass: 1, turn: 0, prefill: 149.5, decode: 19.4 },
+  { file: "LFM2.5-2.6B-8da4w-8k", pass: 1, turn: 1, prefill: 152.8, decode: 18.3 },
+  { file: "LFM2.5-2.6B-8da4w-8k", pass: 1, turn: 2, prefill: 141.4, decode: 16.8 },
+  { file: "LFM2.5-2.6B-8da4w-16k", pass: 1, turn: 0, prefill: 149.3, decode: 19.5 },
+  { file: "LFM2.5-2.6B-8da4w-16k", pass: 1, turn: 1, prefill: 153.0, decode: 18.2 },
+  { file: "LFM2.5-2.6B-8da4w-16k", pass: 1, turn: 2, prefill: 140.4, decode: 16.8 },
+  { file: "LFM2.5-2.6B-8da4w-32k", pass: 1, turn: 0, prefill: 148.9, decode: 19.5 },
+  { file: "LFM2.5-2.6B-8da4w-32k", pass: 1, turn: 1, prefill: 152.1, decode: 18.3 },
+  { file: "LFM2.5-2.6B-8da4w-32k", pass: 1, turn: 2, prefill: 140.9, decode: 16.8 },
+  { file: "Qwen3-1.7B-8da4w-2k", pass: 1, turn: 0, prefill: 200.9, decode: 18.0 },
+  { file: "Qwen3-1.7B-8da4w-2k", pass: 1, turn: 1, prefill: 206.4, decode: 18.0 },
+  { file: "Qwen3-1.7B-8da4w-2k", pass: 1, turn: 2, prefill: 194.7, decode: 16.1 },
+  { file: "Qwen3-1.7B-8da4w-32k", pass: 1, turn: 0, prefill: 180.9, decode: 17.6 },
+  { file: "Qwen3-1.7B-8da4w-32k", pass: 1, turn: 1, prefill: 202.7, decode: 16.9 },
+  { file: "Qwen3-1.7B-8da4w-32k", pass: 1, turn: 2, prefill: 188.0, decode: 16.3 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-2k", pass: 2, turn: 0, prefill: 328.0, decode: 33.7 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-2k", pass: 2, turn: 1, prefill: 287.8, decode: 39.8 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-2k", pass: 2, turn: 2, prefill: 334.8, decode: 40.3 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-4k", pass: 2, turn: 0, prefill: 330.8, decode: 40.1 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-4k", pass: 2, turn: 1, prefill: 339.9, decode: 36.9 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-4k", pass: 2, turn: 2, prefill: 343.8, decode: 40.6 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-8k", pass: 2, turn: 0, prefill: 328.6, decode: 40.0 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-8k", pass: 2, turn: 1, prefill: 344.8, decode: 41.2 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-8k", pass: 2, turn: 2, prefill: 344.3, decode: 41.1 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-16k", pass: 2, turn: 0, prefill: 325.5, decode: 40.0 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-16k", pass: 2, turn: 1, prefill: 342.5, decode: 40.6 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-16k", pass: 2, turn: 2, prefill: 341.7, decode: 41.2 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-32k", pass: 2, turn: 0, prefill: 334.1, decode: 39.9 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-32k", pass: 2, turn: 1, prefill: 345.9, decode: 40.5 },
+  { file: "LFM2.5-1.2B-Instruct-8da4w-32k", pass: 2, turn: 2, prefill: 343.4, decode: 40.9 },
+  { file: "LFM2.5-2.6B-8da4w-2k", pass: 2, turn: 0, prefill: 148.7, decode: 19.5 },
+  { file: "LFM2.5-2.6B-8da4w-2k", pass: 2, turn: 1, prefill: 152.2, decode: 18.6 },
+  { file: "LFM2.5-2.6B-8da4w-2k", pass: 2, turn: 2, prefill: 142.2, decode: 16.7 },
+  { file: "LFM2.5-2.6B-8da4w-4k", pass: 2, turn: 0, prefill: 148.0, decode: 19.4 },
+  { file: "LFM2.5-2.6B-8da4w-4k", pass: 2, turn: 1, prefill: 150.1, decode: 17.6 },
+  { file: "LFM2.5-2.6B-8da4w-4k", pass: 2, turn: 2, prefill: 134.6, decode: 16.5 },
+  { file: "LFM2.5-2.6B-8da4w-8k", pass: 2, turn: 0, prefill: 148.9, decode: 19.5 },
+  { file: "LFM2.5-2.6B-8da4w-8k", pass: 2, turn: 1, prefill: 151.3, decode: 18.1 },
+  { file: "LFM2.5-2.6B-8da4w-8k", pass: 2, turn: 2, prefill: 139.8, decode: 16.7 },
+  { file: "LFM2.5-2.6B-8da4w-16k", pass: 2, turn: 0, prefill: 149.5, decode: 19.5 },
+  { file: "LFM2.5-2.6B-8da4w-16k", pass: 2, turn: 1, prefill: 152.8, decode: 18.6 },
+  { file: "LFM2.5-2.6B-8da4w-16k", pass: 2, turn: 2, prefill: 138.1, decode: 16.6 },
+  { file: "LFM2.5-2.6B-8da4w-32k", pass: 2, turn: 0, prefill: 149.2, decode: 19.5 },
+  { file: "LFM2.5-2.6B-8da4w-32k", pass: 2, turn: 1, prefill: 152.0, decode: 18.0 },
+  { file: "LFM2.5-2.6B-8da4w-32k", pass: 2, turn: 2, prefill: 138.7, decode: 16.2 },
+  { file: "Qwen3-1.7B-8da4w-2k", pass: 2, turn: 0, prefill: 198.3, decode: 18.1 },
+  { file: "Qwen3-1.7B-8da4w-2k", pass: 2, turn: 1, prefill: 205.0, decode: 18.2 },
+  { file: "Qwen3-1.7B-8da4w-2k", pass: 2, turn: 2, prefill: 193.4, decode: 16.5 },
+  { file: "Qwen3-1.7B-8da4w-32k", pass: 2, turn: 0, prefill: 188.2, decode: 17.5 },
+  { file: "Qwen3-1.7B-8da4w-32k", pass: 2, turn: 1, prefill: 162.5, decode: 15.2 },
+  { file: "Qwen3-1.7B-8da4w-32k", pass: 2, turn: 2, prefill: 180.4, decode: 15.1 },
+];
+
+// Prompt lengths in the window matrix, in tokens, from the graded reports (prompt_tokens and
+// generated_tokens of every case window_report.py reads, with the prod-* reports left out as the
+// README's recipe does): the median prompt, the longest prompt (Qwen3 1.7B, bfcl-multiple_170),
+// and the longest prompt plus reply (the 2.6B rerun at a 2048-token cap).
+export const windowPromptTokens = { median: 88, longest: 556, longestWithReply: 2238 };
+
+// LFM2.5 2.6B at the 640-token cap on the Dimensity 9500s at 2k (LFM2.5-2.6B-8da4w-2k.bench.graded.json):
+// the maths and instruction replies that hit the cap, and how many of them were still inside the
+// thinking block (raw has <think> and no </think>) when they were cut.
+export const windowCut640 = { maths: 16, instructions: 26, stillReasoning: 37 };
+
+// What Qwen3 1.7B reserves for its record of the conversation (the KV cache), per token of
+// exported window: the post's "Memory per token" figure and the study README's.
+export const qwenKvKbPerToken = 224;
+
+// "raw 12/90, calls 25/30, content 17/90" as numbers: matches and prompts compared, per kind.
+export type Identity = { raw: number[]; calls: number[]; content: number[] };
+export const parseIdentity = (s: string): Identity | null => {
+  const m = /raw (\d+)\/(\d+), calls (\d+)\/(\d+), content (\d+)\/(\d+)/.exec(s);
+  return m ? { raw: [+m[1], +m[2]], calls: [+m[3], +m[4]], content: [+m[5], +m[6]] } : null;
+};

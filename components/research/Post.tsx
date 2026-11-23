@@ -5,7 +5,7 @@ import Authors from "@/components/home/Authors";
 import Go from "@/components/home/Go";
 import { Banner, StudyGrid } from "@/components/home/StudyCards";
 import { link } from "@/components/home/ui";
-import { Scroll, th } from "@/components/openweights/pd-parts";
+import { Scroll, SwipeHint, th } from "@/components/openweights/pd-parts";
 import { team } from "@/lib/home";
 import { studies } from "@/lib/studies";
 import { talks } from "@/lib/talks";
@@ -237,15 +237,20 @@ export function More({
 }
 
 // A plain table: a header row, then rows whose first cell names the row. `right` lists the columns of numbers.
+// On a screen narrower than the table, the first column stays put while the rest scrolls under it, so a row
+// keeps its name, and a line above says the table scrolls.
+const sticky = "sticky left-0 z-[1] bg-[var(--surface,#ffffff)] max-sm:w-[9rem] max-sm:min-w-[9rem] max-sm:shadow-[inset_-1px_0_0_var(--color-rule)]";
 export function Table({ label, head, rows, min = "36rem", right = [] }: { label: string; head: string[]; rows: React.ReactNode[][]; min?: string; right?: number[] }) {
   const align = (i: number) => (right.includes(i) ? "text-right" : "text-left");
   return (
+    <>
+    {parseFloat(min) > 22 && <SwipeHint />}
     <Scroll label={label}>
       <table className="w-full text-sm leading-6 tabular-nums" style={{ minWidth: min }}>
         <thead>
           <tr className="align-bottom">
             {head.map((h, i) => (
-              <th key={i} scope="col" className={`${th.replace("text-left", "")} ${align(i)}`}>
+              <th key={i} scope="col" className={`${th.replace("text-left", "")} last:pr-0 ${align(i)} ${i === 0 ? sticky : i === 1 ? "max-sm:pl-3" : ""}`}>
                 {h}
               </th>
             ))}
@@ -256,11 +261,11 @@ export function Table({ label, head, rows, min = "36rem", right = [] }: { label:
             <tr key={k} className="border-t border-rule align-top">
               {r.map((c, i) =>
                 i === 0 ? (
-                  <th key={i} scope="row" className="py-3 pr-4 text-left font-medium">
+                  <th key={i} scope="row" className={`py-3 pr-4 text-left font-medium ${sticky}`}>
                     {c}
                   </th>
                 ) : (
-                  <td key={i} className={`py-3 pr-4 text-ink-soft ${align(i)}`}>
+                  <td key={i} className={`py-3 pr-4 text-ink-soft last:pr-0 ${align(i)} ${i === 1 ? "max-sm:pl-3" : ""}`}>
                     {c}
                   </td>
                 ),
@@ -270,5 +275,6 @@ export function Table({ label, head, rows, min = "36rem", right = [] }: { label:
         </tbody>
       </table>
     </Scroll>
+    </>
   );
 }

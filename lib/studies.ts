@@ -9,8 +9,9 @@ import { serving } from "@/lib/neuron";
 import { latencyModels } from "@/lib/openweights-latency";
 import { rerunsCaps } from "@/lib/openweights-reruns";
 import { windowCells } from "@/lib/openweights-window";
-import { pdFix, pdModels, pdStall, ranked } from "@/lib/prefill-decode";
-import { mtkModels, rateRatio, sdModels, sdShared, sdTwins } from "@/lib/prefill-decode-mtk";
+import { threadMatrix } from "@/lib/decode-stall-data";
+import { pdModels, pdStall, ranked } from "@/lib/prefill-decode";
+import { mtkModels, mtkRun, promptShares, rateRatio, ratioText, sdModels, sdShared, sdTwins } from "@/lib/prefill-decode-mtk";
 import { coverBars, coverTop } from "@/lib/kv-cache";
 import { change, models as quantModels, sizes } from "@/lib/quant";
 
@@ -63,8 +64,11 @@ const mid = (xs: number[]) => {
 };
 const mtkNpu = shared.length ? shared.flatMap(({ t }) => rateRatio(t.prefill, 2, 0) ?? []) : mtkModels.flatMap((m) => rateRatio(m.prefill, 2, 0) ?? []);
 
-// Decode stall: the app's engine in a hard throttle, by decode threads, with the count that keeps running lit.
-const appThreads = pdFix.byThreads.find((r) => r.threads === pdStall.app.normal)!;
+// Decode stall: the app's engine in a hard throttle, by decode threads, with the count that keeps running lit. From
+// phone A's thread test (r49, medians of three), the same run as the post's first finding and thread figure.
+const stallDecode = (n: number) => threadMatrix.find((r) => r.threads === n)!.decode;
+const appThreads = stallDecode(pdStall.app.normal);
+const tokRate = (x: number) => (x < 0.1 ? x.toFixed(3) : x.toFixed(2));
 
 // Latency: every model and chip pair, lit where ExecuTorch reached the first token sooner.
 const firstToken = latencyModels.flatMap((m) => m.et.map((p, i) => p.ttft < m.llama[i].ttft));
@@ -76,16 +80,19 @@ const ifevalLong = rerunsCaps.map((r) => grade(r.ifeval_2048));
 const gains = rerunsCaps.map((r) => grade(r.ifeval_2048) / grade(r.ifeval_640)).sort((a, b) => a - b);
 const ifevalGain = (gains[Math.floor((gains.length - 1) / 2)] + gains[Math.ceil((gains.length - 1) / 2)]) / 2;
 
-// Window: resident memory after load on the Dimensity 9500s, the phone that ran both windows of both.
-const resident = (model: string, window: string) => {
-  const cell = windowCells.find((c) => c.model === model && c.window === window && c.phone.startsWith("D9500s") && c.rss_load !== "-")!;
+// Window: resident memory right after load. The Dimensity 9500s (the 12 GB POCO) ran both windows of both
+// models; Qwen3 at 32k is shown there and on the 16 GB Pixel (Tensor G5), the one phone that let it finish,
+// because the 12 GB phones' readings fall short of what its 32k window reserves.
+const resident = (model: string, window: string, phone = "D9500s") => {
+  const cell = windowCells.find((c) => c.model === model && c.window === window && c.phone.startsWith(phone) && c.rss_load !== "-")!;
   return parseInt(cell.rss_load, 10);
 };
 const gb = (mb: number) => `${(mb / 1000).toFixed(1)} GB`;
 const memory = [
   { label: "LFM2.5 1.2B, 32k", value: resident("LFM2.5-1.2B-Instruct-8da4w", "32k") },
   { label: "Qwen3 1.7B, 2k", value: resident("Qwen3-1.7B-8da4w", "2k") },
-  { label: "Qwen3 1.7B, 32k", value: resident("Qwen3-1.7B-8da4w", "32k"), on: true },
+  { label: "Qwen3 32k POCO", value: resident("Qwen3-1.7B-8da4w", "32k") },
+  { label: "Qwen3 32k Pixel", value: resident("Qwen3-1.7B-8da4w", "32k", "Tensor G5"), on: true },
 ];
 
 // A100: every format's file size, smallest first, with the one that passes the quality gate lit.
@@ -117,7 +124,7 @@ export const studies: Study[] = [
     title: "Rounding a model to 4 bits: RTN, GPTQ and AWQ",
     date: "19 to 22 November 2026",
     project: "OpenWeights",
-    line: "Every ExecuPack file stores a model's weights in 4 bits. The same three models and file format, four ways to choose those 4-bit values: plain rounding (RTN), GPTQ, AWQ, and AWQ followed by GPTQ. Which keeps a model closest to the original?",
+    line: "ExecuPack turns open models into files the OpenWeights app runs on a phone, with the weights stored in 4 bits. The same three models and file format, four ways to choose those 4-bit values: plain rounding (RTN), GPTQ, AWQ, and AWQ followed by GPTQ. Which keeps a model closest to the original?",
     // How much closer AWQ kept each model to the original than GPTQ did, reading long text (KL divergence, pooled).
     hook: sizes(quantModels.flatMap((m) => (change(m, "awq", "books") ? [change(m, "awq", "books")![0]] : []))),
     hookLabel: "closer to the original model with AWQ than with GPTQ, reading long text",
@@ -135,7 +142,7 @@ export const studies: Study[] = [
     title: "Shrinking the KV cache on a phone",
     date: "20 and 21 November 2026",
     project: "OpenWeights",
-    line: "A model keeps a running memory of the conversation, the KV cache, and reads all of it to write each new token. Stored in 8 bits instead of 32 on a phone's CPU, or 16 on its GPU: how much faster and smaller it gets, and what it does to the answers. Four models, 2k to 32k windows.",
+    line: "A model keeps a running memory of the conversation, the KV cache, and reads all of it to write each new token. Stored in 8 bits instead of 32 on a phone's CPU, or in 16 on its GPU, where the arithmetic drops to 16 bits too: how much faster and smaller it gets, and what it does to the answers. Four models, with windows (the most text a file can hold) of 2k to 32k tokens.",
     hook: `${coverTop.x.toFixed(1)}×`,
     hookLabel: `faster writing 7.9k tokens into a text: ${coverTop.model} on a phone's CPU with an 8-bit cache instead of 32-bit`,
     viz: {
@@ -149,14 +156,16 @@ export const studies: Study[] = [
     title: "Prefill and decode on Dimensity 9300+ and Snapdragon 8 Gen 3",
     date: "15 to 17 November 2026",
     project: "OpenWeights",
-    line: "Two flagship chips of one generation, with the same models, turns and cooling gate: which processor, CPU, GPU or the NPU (the chip built for AI), should read the prompt (prefill) and which should write the reply (decode).",
-    hook: sdNpu.length ? `${mid(sdNpu).toFixed(1)}× against ${mid(mtkNpu).toFixed(1)}×` : `${mid(mtkNpu).toFixed(1)}×`,
-    hookLabel: "how fast each NPU read prompts against its own CPU, Snapdragon then MediaTek, on the same turns (median across models)",
+    // Names the tablet and the phone, and how often each cooled in time, where the claims start (owner review,
+    // 2026-11-22: the heat and the form factor had been left to the limits).
+    line: `A Galaxy Tab S10+ tablet (Dimensity 9300+) and a Galaxy S24 Ultra phone (Snapdragon 8 Gen 3), on the same models and turns: which processor, the CPU, the GPU or the NPU (the chip built for AI), should read the prompt (prefill) and which should write the reply (decode). Each run first waited up to ${mtkRun.gate.maxS / 60} minutes for the device to cool, which the tablet managed far more often than the phone.`,
+    hook: sdNpu.length ? `${ratioText(mid(sdNpu))}× against ${ratioText(mid(mtkNpu))}×` : `${ratioText(mid(mtkNpu))}×`,
+    hookLabel: `NPU against CPU at reading prompts, median across models, Snapdragon then MediaTek; prompts took ${Math.round(Math.min(...promptShares))} to ${Math.round(Math.max(...promptShares))}% of the time`,
     viz: {
       kind: "bars",
       rows: [
-        ...(sdNpu.length ? [{ label: "Snapdragon", value: mid(sdNpu), shown: `${mid(sdNpu).toFixed(1)}×`, on: true }] : []),
-        { label: "Dimensity", value: mid(mtkNpu), shown: `${mid(mtkNpu).toFixed(1)}×` },
+        ...(sdNpu.length ? [{ label: "Snapdragon", value: mid(sdNpu), shown: `${ratioText(mid(sdNpu))}×`, on: true }] : []),
+        { label: "Dimensity", value: mid(mtkNpu), shown: `${ratioText(mid(mtkNpu))}×` },
       ],
     },
   },
@@ -166,12 +175,12 @@ export const studies: Study[] = [
     title: "Why CPU decode stalls when a phone throttles",
     date: "3 to 11 November 2026",
     project: "OpenWeights",
-    line: "When a Snapdragon 8 Elite Gen 5 phone overheats, it stops using six of its eight cores, and llama.cpp, the engine that runs the model, nearly stops writing the reply if it uses more than two threads. Why, the fix OpenWeights now carries, and whether ordinary chat gets that hot.",
-    hook: `${Math.round((100 * appThreads.paused) / appThreads.normal)}%`,
-    hookLabel: `of its writing speed left: the app's engine at ${appThreads.threads} threads, with six of its eight cores taken out of use by hand`,
+    line: "When a Snapdragon 8 Elite Gen 5 phone overheats, it stops using six of its eight cores, and llama.cpp, the engine that runs the model, nearly stops writing the reply if it uses more than two threads. Why, the fix the OpenWeights app now carries, and whether ordinary chat gets that hot.",
+    hook: `${((100 * appThreads.paused!) / appThreads.normal!).toFixed(1)}%`,
+    hookLabel: `of its writing speed left: the app's engine at ${pdStall.app.normal} threads, with six of its eight cores taken out of use by hand`,
     viz: {
       kind: "bars",
-      rows: pdFix.byThreads.map((r) => ({ label: `${r.threads} threads`, value: r.paused, shown: `${r.paused} tok/s`, on: r.threads === 2 })),
+      rows: [2, 3, 4, 6].map((n) => ({ label: `${n} threads`, value: stallDecode(n).paused!, shown: `${tokRate(stallDecode(n).paused!)} tok/s`, on: n === 2 })),
     },
   },
   {
@@ -180,9 +189,9 @@ export const studies: Study[] = [
     title: "Prefill and decode on CPU, GPU and NPU",
     date: "2 to 10 November 2026",
     project: "OpenWeights",
-    line: "A model reads the prompt (prefill), then writes the reply a token at a time (decode). Nine models on a Snapdragon 8 Elite Gen 5, with each job on the CPU, the GPU or the NPU, the chip built for AI.",
+    line: "A model reads the prompt (prefill), then writes the reply a token at a time (decode). Eight models, one of them in two formats, on a Snapdragon 8 Elite Gen 5, with each phase on the CPU, the GPU or the NPU, the part of the chip built for AI.",
     hook: `${npuWins} of ${pdModels.length}`,
-    hookLabel: "models were fastest with NPU prefill",
+    hookLabel: "were fastest with NPU prefill: eight models, Qwen3 1.7B in two formats",
     viz: {
       kind: "grid",
       cols: 3,
@@ -195,9 +204,9 @@ export const studies: Study[] = [
     title: "When is local Copilot worth it?",
     date: "October 2026",
     project: "GGUF",
-    line: "The same Copilot CLI agent on the same real coding tasks: downloadable models running locally on an RTX 4090 and a MacBook Air M5, against hosted Copilot.",
+    line: "The same Copilot CLI agent on the same real coding tasks: downloadable models on a rented RTX 4090 reached over the network and on a MacBook Air M5, against hosted Copilot.",
     hook: `${finished("Qwen3.6 on the RTX 4090")}%`,
-    hookLabel: `of 24 real tasks with Qwen3.6 on an RTX 4090, against ${finished("Copilot Pro+, Auto")}% on Copilot Pro+ Auto`,
+    hookLabel: `of 24 real tasks with Qwen3.6 on a rented RTX 4090, against ${finished("Copilot Pro+, Auto")}% on Copilot Pro+ Auto`,
     viz: {
       kind: "bars",
       rows: copilotBars.map((b) => ({ label: b.label, value: finished(b.name), shown: `${finished(b.name)}%`, on: b.on })),
@@ -211,7 +220,7 @@ export const studies: Study[] = [
     project: "Hardware",
     line: "Qwen3.8-27B on one rented RTX 4090, through five engine setups, rising load and real coding agents.",
     hook: `${agentsOk.agents} agents`,
-    hookLabel: `in a simulated coding workload, at a ${agentsOk.p50} s wait per turn on vLLM with no errors. At 16, waits reach ${rtxCapacity.at(-1)!.p50} s`,
+    hookLabel: `in a simulated coding workload, at a ${agentsOk.p50} s wait per turn on vLLM with no errors. At 16, waits reach ${rtxCapacity.at(-1)!.p50} s`,
     viz: { kind: "columns", groups: rtxCapacity.map((r) => [{ value: r.p50, on: r === agentsOk }]) },
   },
   {
@@ -220,9 +229,10 @@ export const studies: Study[] = [
     title: "A 2B model in ten GGUF formats on one A100",
     date: "12 September 2026",
     project: "GGUF",
-    line: "One 2B model saved in ten compressed formats: how big and fast each is, how many of the original's tool-use decisions it keeps, and the same model behind the vLLM server.",
-    hook: ggufRecommended,
-    hookLabel: "is the smallest of ten formats whose decisions stayed close enough to the original's to pass our test",
+    line: "Qwen3.5-2B, trained to call tools, saved as ten GGUF files, unquantized BF16 and nine compressed formats: how big and fast each is, how many of its tool-use decisions each keeps, and how much a change of engine and GPU moves the same decisions.",
+    // A size, like every other card's quantity, and the file it belongs to in the label. The bars are the ten file sizes.
+    hook: `${bySize.find((r) => r.format === ggufRecommended)!.gib.toFixed(2)} GiB`,
+    hookLabel: `${ggufRecommended}, the smallest of ten GGUF files to pass OpenGrad's tool-use gate`,
     viz: { kind: "columns", groups: bySize.map((r) => [{ value: r.gib, on: r.format === ggufRecommended }]) },
   },
   {
@@ -231,9 +241,9 @@ export const studies: Study[] = [
     title: "Does the exported window matter?",
     date: "7 September 2026",
     project: "OpenWeights",
-    line: "A compiled model fixes its context window, how much text it can hold at once, when it is exported. Does choosing 2k to 32k tokens change anything but memory?",
-    hook: "Over 6 GB",
-    hookLabel: "of memory for Qwen3 at a 32k window, before the first prompt",
+    line: "A compiled model fixes its context window, how much text it can hold at once, when it is exported, and reserves memory for all of it. Does a larger window also change the answers or the speed? A small matrix, run to decide whether a full sweep was worth it.",
+    hook: gb(memory[3].value),
+    hookLabel: "of memory for Qwen3 1.7B at a 32k window before the first prompt, on the 16 GB Pixel; the 12 GB phones stopped it",
     viz: { kind: "bars", rows: memory.map((m) => ({ ...m, shown: gb(m.value) })) },
   },
   {
@@ -255,7 +265,7 @@ export const studies: Study[] = [
     project: "OpenWeights",
     line: "How fast five small models answer on five phone chips, in llama.cpp and in ExecuTorch.",
     hook: `${firstToken.filter(Boolean).length} of ${firstToken.length}`,
-    hookLabel: "model and chip pairs read the prompt sooner on ExecuTorch than on llama.cpp",
+    hookLabel: "model and chip pairs where ExecuTorch beat llama.cpp at prompt reading",
     viz: { kind: "grid", cols: latencyModels[0].et.length, cells: firstToken.map((on) => ({ level: on ? 1 : 0, on })) },
   },
   {
@@ -264,9 +274,9 @@ export const studies: Study[] = [
     title: "Llama 3.1 8B on AWS Trainium and Inferentia",
     date: "July and August 2026",
     project: "ASICs",
-    line: "A fine-tune on Trainium, served on Inferentia2, measured beside an MI300X and an H200.",
+    line: "Amazon's own AI chips: a fine-tune on Trainium, served on Inferentia2, set against AMD and NVIDIA GPUs from a separate study.",
     hook: `${Math.round(Math.min(...flat))} to ${Math.round(Math.max(...flat))} ms`,
-    hookLabel: `per token on Inferentia2 from ${serving.concurrency[0]} to ${serving.concurrency[flat.length - 1]} streams, while throughput grows ${Math.round(growth)}×`,
+    hookLabel: `per token on Inferentia2 from ${serving.concurrency[0]} to ${serving.concurrency[flat.length - 1]} streams, requests served at once, while total output grew ${Math.round(growth)}×. A GPU took ${Math.min(serving.mi300xTpot[0], serving.h200Tpot[0]).toFixed(1)} ms at one stream.`,
     viz: {
       kind: "bars",
       rows: [0, 2, 4].map((i) => ({ label: streams(i), value: flat[i], shown: `${Math.round(flat[i])} ms`, on: i === 4 })),
@@ -278,9 +288,9 @@ export const studies: Study[] = [
     title: "MI300X against H200",
     date: "July 2026",
     project: "Hardware",
-    line: "One AMD Instinct MI300X against one NVIDIA H200, inference and training, on the same vLLM and PyTorch versions.",
+    line: "One AMD Instinct MI300X against one NVIDIA H200, two datacenter GPUs, serving and training language models with the same versions of vLLM, a serving engine, and PyTorch.",
     hook: `${gpuKv.advantage}×`,
-    hookLabel: `the H200's room for conversation memory (the KV cache) on an MI300X with 70 GB of weights loaded, from ${gpuKv.memory}× the memory`,
+    hookLabel: `the H200's room for conversation memory (the KV cache) on an MI300X with the same ${gpuKv.weightsGb} GB of weights, from ${gpuKv.memory}× the memory. Measured, the H200 is faster at most work`,
     viz: {
       kind: "bars",
       rows: [
@@ -312,9 +322,9 @@ export const studies: Study[] = [
     title: "Snapdragon 8 Elite against Dimensity 9500s",
     date: "13 and 27 July 2026",
     project: "Hardware",
-    line: "What an app without special permissions can do for AI on two flagship phone chips: the CPU, the GPU, the NPU (the chip built for AI) and training on the phone.",
+    line: "What an ordinary app, with no control over the whole phone and no chipmaker's private tools, can do for AI on two flagship phone chips: the CPU, the GPU, the NPU (the chip built for AI) and training on the phone.",
     hook: `About ${Math.round(phoneMatmul.elite / phoneMatmul.dimensity)}×`,
-    hookLabel: "the GPU's matrix-multiplication speed of a Dimensity 9500s, on a Snapdragon 8 Elite",
+    hookLabel: "faster GPU matrix maths on a Snapdragon 8 Elite, through OpenCL, than on a Dimensity 9500s, through Vulkan",
     viz: {
       kind: "bars",
       rows: [

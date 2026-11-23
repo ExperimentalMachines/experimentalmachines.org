@@ -1,65 +1,64 @@
-import { ladder, objectives, trainingCost } from "@/lib/neuron";
+import { chips, endToEnd, fineTune, ladder, longerExamples, objectives, replication } from "@/lib/neuron";
 
 // Left: steady-state tokens per second for the same LoRA fine-tune at three
-// sequence lengths, one Trainium1 bar and one Trainium2 bar per length,
-// MFU on hover. Right: what each training objective did on Trainium1.
+// sequence lengths, one Trainium1 bar and one Trainium2 bar per length, all from
+// one ladder, with what the whole job cost per million tokens under it. Right:
+// what each training objective did on Trainium1. Plain HTML, so it reflows on a phone.
 const MAX = 9000;
-const speedup = (i: number) => `${(ladder[i].trn2.tok / ladder[i].trn1!.tok).toFixed(1)}×`;
+const tokens = fineTune.steps * fineTune.tokensPerStep;
+const perMillion = (rate: number, tok: number) => (rate / (tok * 3600)) * 1e6;
+const pct = (x: number) => `${(Math.abs(1 - x) * 100).toFixed(1).replace(/\.0$/, "")}%`;
 
-// `last` anchors the hover readout to the bar's right edge, so it stays on a phone's screen.
-function Bar({ chip, tok, mfu, seq, blue, last }: { chip: string; tok: number | null; mfu: number | null; seq: number; blue?: boolean; last?: boolean }) {
+function Bar({ chip, tok, seq, blue }: { chip: string; tok: number | null; seq: number; blue?: boolean }) {
   if (tok === null) {
     return (
-      <div className="group relative flex h-full w-11 flex-col justify-end sm:w-14">
+      <div className="relative flex h-full w-11 flex-col justify-end sm:w-14">
         <div
           className="flex h-10 items-center justify-center rounded border border-dashed border-rule text-center text-[11px] leading-3 text-ink-soft"
           role="img"
-          aria-label={`${chip}, sequence ${seq}: does not fit in device memory`}
+          aria-label={`${chip}, ${seq.toLocaleString()} tokens: does not fit in device memory`}
         >
           does not fit
         </div>
       </div>
     );
   }
-  const h = (tok / MAX) * 100;
   return (
-    <div className="group relative flex h-full w-11 flex-col justify-end sm:w-14">
-      <div className={`mb-1 text-center text-xs font-semibold tabular-nums ${blue ? "text-blue" : "text-ink"}`}>{tok.toLocaleString()}</div>
+    <div className="relative flex h-full w-11 flex-col justify-end sm:w-14">
+      <div className={`mb-1 text-center text-xs font-semibold tabular-nums ${blue ? "text-blue" : "text-ink"}`}>{Math.round(tok).toLocaleString()}</div>
       <div
         role="img"
-        aria-label={`${chip}, sequence ${seq}: ${tok.toLocaleString()} tokens per second, ${mfu}% MFU`}
-        className={`w-full rounded-t ${blue ? "bg-blue group-hover:bg-blue-deep" : "bg-ink group-hover:bg-ink-soft"}`}
-        style={{ height: `${h}%` }}
+        aria-label={`${chip}, ${seq.toLocaleString()} tokens: ${Math.round(tok).toLocaleString()} tokens per second`}
+        className={`w-full rounded-t ${blue ? "bg-blue" : "bg-ink"}`}
+        style={{ height: `${(tok / MAX) * 100}%` }}
       />
-      <span
-        className={`pointer-events-none absolute bottom-full z-10 mb-1 hidden whitespace-nowrap rounded-md border border-rule bg-white px-2 py-1 text-xs shadow-sm group-hover:block ${
-          last ? "right-0" : "left-1/2 -translate-x-1/2"
-        }`}
-      >
-        <span className="font-semibold">{chip}</span>, {seq.toLocaleString()} tokens: {tok.toLocaleString()} tok/s, {mfu}% MFU
-      </span>
     </div>
   );
 }
 
 export default function TrainingFigure() {
+  const { trn1, trn2 } = chips;
+  const t1 = perMillion(trn1.rate, endToEnd.trn1);
+  const t2 = perMillion(trn2.rate, endToEnd.trn2);
+  const block = endToEnd.block / (tokens / 1e6);
+  const spread = (replication.replacement - replication.original) / replication.original;
   return (
     <figure>
       <div className="grid gap-10 lg:grid-cols-[22rem_1fr] lg:gap-14">
         <div>
-          <div className="flex items-center gap-5 text-xs text-ink-soft">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink-soft">
             <span className="flex items-center gap-2">
-              <span className="inline-block h-3 w-3 rounded-sm bg-ink" aria-hidden /> Trainium1, $1.34/hr
+              <span className="inline-block h-3 w-3 rounded-sm bg-ink" aria-hidden /> {trn1.name}, ${trn1.rate}/hr
             </span>
             <span className="flex items-center gap-2">
-              <span className="inline-block h-3 w-3 rounded-sm bg-blue" aria-hidden /> Trainium2, $2.24/hr
+              <span className="inline-block h-3 w-3 rounded-sm bg-blue" aria-hidden /> {trn2.name}, ${trn2.rate}/hr
             </span>
           </div>
           <div className="mt-4 flex h-56 items-end justify-between border-b border-rule bg-plate px-4 pt-8">
-            {ladder.map((row, i) => (
+            {ladder.map((row) => (
               <div key={row.seq} className="flex h-full items-end gap-1.5">
-                <Bar chip="Trainium1" tok={row.trn1?.tok ?? null} mfu={row.trn1?.mfu ?? null} seq={row.seq} last={i === ladder.length - 1} />
-                <Bar chip="Trainium2" tok={row.trn2.tok} mfu={row.trn2.mfu} seq={row.seq} blue last={i === ladder.length - 1} />
+                <Bar chip={trn1.name} tok={row.trn1} seq={row.seq} />
+                <Bar chip={trn2.name} tok={row.trn2} seq={row.seq} blue />
               </div>
             ))}
           </div>
@@ -70,12 +69,25 @@ export default function TrainingFigure() {
               </span>
             ))}
           </div>
-          <p className="mt-3 text-xs leading-5 text-ink-soft">Steady-state tok/s. Hover a bar for MFU.</p>
+          <p className="mt-3 text-xs leading-5 text-ink-soft">Steady-state tok/s, inside the timed training steps.</p>
+          <div className="mt-5 border-t border-rule pt-4 text-sm">
+            <p className="text-ink-soft">
+              The whole fine-tune, {fineTune.steps} steps at 2,048 tokens, per million training tokens:
+            </p>
+            <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 tabular-nums">
+              <dt>{trn1.name}</dt>
+              <dd className="text-right font-semibold">${t1.toFixed(3)}</dd>
+              <dt>{trn2.name}, block fully used</dt>
+              <dd className="text-right font-semibold">${t2.toFixed(3)}</dd>
+              <dt>{trn2.name}, whole block charged to this job</dt>
+              <dd className="text-right font-semibold">${block.toFixed(2)}</dd>
+            </dl>
+          </div>
         </div>
         <table className="w-full border-collapse self-start text-sm">
           <thead className="text-left text-ink-soft">
             <tr className="border-b border-rule">
-              <th className="py-2 pr-4 font-normal">Objective, one Trainium1</th>
+              <th className="py-2 pr-4 font-normal">Objective, one {trn1.name}</th>
               <th className="py-2 pr-4 font-normal">Status</th>
               <th className="py-2 font-normal">Measured</th>
             </tr>
@@ -94,8 +106,17 @@ export default function TrainingFigure() {
           </tbody>
         </table>
       </div>
-      <figcaption className="mt-6 text-sm text-ink-soft">
-        {`Llama 3.1 8B Instruct, LoRA rank 16, BF16, one example per step, the model split across 2 cores on Trainium1 and 4 on Trainium2, each chip's working default. At 2,048 tokens the Trainium2 is only ${speedup(0)} faster, at ${ladder[0].trn2.mfu}% MFU: the step is too small to fill a chip with 3.2× the peak. At 4,096 it is ${speedup(1)} faster. Two physical Trainium2 chips ran the same fine-tune: their speed differed by 2.4%, the same as run-to-run noise, and their final training loss was identical. The Trainium1 fine-tune cost $${trainingCost.trn1.seq2048} per million training tokens at 2,048 and $${trainingCost.trn1.seq4096} at 4,096. The GPU study trained all 8B weights rather than a LoRA add-on, so its numbers are not placed beside these.`}
+      <figcaption className="mt-6 space-y-3 text-sm text-ink-soft">
+        <p>
+          The study&apos;s explanation for the smaller gain at 2,048 tokens, that the shorter step leaves the bigger chip idle, was not profiled. Longer examples raised the steady
+          rates but not the whole job&apos;s: {trn2.name}&apos;s full run at 8,192 tokens and {trn1.name}&apos;s at 4,096 finished no sooner than at 2,048{" "}
+          ({pct(longerExamples.trn2At8192 / longerExamples.trn2At2048)} and {pct(longerExamples.trn1At4096Ratio)} slower, both inside the {(spread * 100).toFixed(1)}% noise),
+          because well under half of each long job&apos;s time fell inside the timed steps.
+        </p>
+        <p>
+          Two physical {trn2.name} chips ran the same fine-tune with identical final loss. The GPU study trained all 8B weights rather than a LoRA add-on, so its numbers are not
+          placed beside these.
+        </p>
       </figcaption>
     </figure>
   );

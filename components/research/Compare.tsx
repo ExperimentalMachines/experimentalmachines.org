@@ -8,7 +8,7 @@ const seriesB = "#d9480f";
 
 // className adds to the card, as the single-phone spec card's fit-to-content width does.
 export const ChartCard = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => (
-  <div className={`rounded-[1.5rem] bg-bench p-5 sm:p-6 ${className}`}>{children}</div>
+  <div className={`rounded-[1.5rem] bg-bench p-5 [--surface:var(--color-bench)] sm:p-6 ${className}`}>{children}</div>
 );
 
 export const Swatch = ({ color }: { color: string }) => <span aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: color }} />;
@@ -41,9 +41,11 @@ export type DuelRow = {
 
 // Who leads each test and by how much. A bar grows away from the center toward the machine that won. Lengths are on
 // a log scale, so 2× one way is as long as 2× the other.
-export function Duel({ a, b, groups, max }: { a: string; b: string; groups: { title?: string; rows: DuelRow[] }[]; max: number }) {
+// `ticks` marks a few multiples (such as 2× and 4×) on each side, under the legend, so a bar can be read against them.
+export function Duel({ a, b, groups, max, ticks = [] }: { a: string; b: string; groups: { title?: string; rows: DuelRow[] }[]; max: number; ticks?: number[] }) {
   const room = "4.5rem";
   const length = (r: DuelRow) => (r.blocked ? 1 : Math.log(r.ratio ?? 1) / Math.log(max));
+  const out = (t: number) => `calc((100% - ${room}) * ${Math.log(t) / Math.log(max)})`;
   return (
     <ChartCard>
       <div className="grid grid-cols-2 border-b border-rule pb-3 text-sm font-medium md:ml-[17rem]">
@@ -56,6 +58,24 @@ export function Duel({ a, b, groups, max }: { a: string; b: string; groups: { ti
           {b} leads
         </span>
       </div>
+      {ticks.length > 0 && (
+        <div aria-hidden className="mt-1 grid grid-cols-2 text-[10px] tabular-nums text-ink-soft md:ml-[17rem]">
+          <div className="relative h-4 border-r border-ink/25">
+            {ticks.map((t) => (
+              <span key={t} className="absolute translate-x-1/2" style={{ right: out(t) }}>
+                {t}×
+              </span>
+            ))}
+          </div>
+          <div className="relative h-4">
+            {ticks.map((t) => (
+              <span key={t} className="absolute -translate-x-1/2" style={{ left: out(t) }}>
+                {t}×
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
       {groups.map((g, i) => (
         <div key={g.title ?? i} className="mt-4">
           {g.title && <p className="mb-1 text-sm font-medium">{g.title}</p>}
@@ -197,6 +217,9 @@ function Tip({ x, mid, W, top, header, rows }: { x: number; mid: number; W: numb
 // from chart to chart, so a line stays one color across a post. End labels are pushed apart where lines converge.
 const lineColors = [seriesA, seriesB, "#008f7a", "#6741d9", "#d6336c"];
 
+// On a phone the same chart is drawn again on a narrower canvas, so its type stays near 11 px instead of
+// shrinking or making the reader pan: the end labels give way to the legend above, and every other x label is
+// dropped when they would touch. From sm up, the wide drawing shows.
 export function Lines({
   series,
   x,
@@ -214,20 +237,82 @@ export function Lines({
   summary: string;
   digits?: number;
 }) {
-  const [W, H, L, R, T, B] = [720, 330, 62, 128, 30, 46];
   const all = series.flatMap((s) => s.ys);
   const top = Math.ceil(Math.max(...all) / step) * step;
-  const xp = (i: number) => L + ((Math.log2(x[i]) - Math.log2(x[0])) / (Math.log2(x.at(-1)!) - Math.log2(x[0]))) * (W - L - R);
-  const yp = (v: number) => H - B - (v / top) * (H - T - B);
-  const path = (ys: number[]) => ys.map((v, i) => `${i ? "L" : "M"}${xp(i).toFixed(1)} ${yp(v).toFixed(1)}`).join(" ");
   const ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);
   const n = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: digits });
   const colorOf = (s: { color?: number }, i: number) => lineColors[s.color ?? i];
-  // Walk the end labels from the top of the chart down, keeping each 16 units below the one before.
-  const ends = series.map((s, i) => ({ name: s.name, y: yp(s.ys.at(-1)!), i })).sort((a, b) => a.y - b.y);
-  ends.forEach((e, k) => {
-    if (k && e.y - ends[k - 1].y < 16) e.y = ends[k - 1].y + 16;
-  });
+  const draw = (phone: boolean) => {
+    const [W, H, T, B] = phone ? [330, 290, 30, 44] : [720, 330, 30, 46];
+    const L = phone ? Math.max(30, Math.max(...ticks.map((v) => n(v).length)) * charW + 12) : 62;
+    const R = phone ? 14 : 128;
+    const xp = (i: number) => L + ((Math.log2(x[i]) - Math.log2(x[0])) / (Math.log2(x.at(-1)!) - Math.log2(x[0]))) * (W - L - R);
+    const yp = (v: number) => H - B - (v / top) * (H - T - B);
+    const path = (ys: number[]) => ys.map((v, i) => `${i ? "L" : "M"}${xp(i).toFixed(1)} ${yp(v).toFixed(1)}`).join(" ");
+    // Every other x label on a phone when neighbours would touch, always keeping the last.
+    const crowded = phone && x.length > 1 && Math.min(...x.slice(1).map((_, i) => xp(i + 1) - xp(i))) < Math.max(...x.map((c) => String(c).length)) * charW + 6;
+    const showX = (i: number) => !crowded || i % 2 === (x.length - 1) % 2;
+    // Walk the end labels from the top of the chart down, keeping each 16 units below the one before.
+    const ends = series.map((s, i) => ({ name: s.name, y: yp(s.ys.at(-1)!), i })).sort((a, b) => a.y - b.y);
+    ends.forEach((e, k) => {
+      if (k && e.y - ends[k - 1].y < 16) e.y = ends[k - 1].y + 16;
+    });
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} className={phone ? "mx-auto w-full max-w-md" : "mx-auto w-full min-w-[34rem] max-w-3xl"}>
+        {ticks.map((v) => (
+          <g key={v} fontSize={12}>
+            <line x1={L} x2={W - R} y1={yp(v)} y2={yp(v)} stroke="var(--color-rule)" />
+            <text x={L - 8} y={yp(v) + 4} textAnchor="end" fill="var(--color-ink-soft)">
+              {n(v)}
+            </text>
+          </g>
+        ))}
+        <text x={phone ? 0 : L - 8} y={T - 14} textAnchor={phone ? "start" : "end"} fontSize={12} fill="var(--color-ink-soft)">
+          {unit}
+        </text>
+        {series.map((s, i) => (
+          <path key={s.name} d={path(s.ys)} fill="none" stroke={colorOf(s, i)} strokeWidth={2} strokeLinejoin="round" />
+        ))}
+        {!phone &&
+          ends.map((e) => (
+            <text key={e.name} x={W - R + 8} y={e.y + 4} fontSize={13} fontWeight={500} fill="var(--color-ink)">
+              {e.name}
+            </text>
+          ))}
+        {x.map((c, i) => {
+          const before = i ? xp(i - 1) : xp(i);
+          const after = i < x.length - 1 ? xp(i + 1) : xp(i);
+          return (
+            // Focusable so a tap on a phone shows the same values a mouse does.
+            <g key={c} className="group outline-none" fontSize={12} tabIndex={-1}>
+              <rect x={(before + xp(i)) / 2} y={T} width={(after - before) / 2} height={H - T - B} fill="transparent" />
+              <line
+                x1={xp(i)}
+                x2={xp(i)}
+                y1={T}
+                y2={H - B}
+                stroke="var(--color-ink-soft)"
+                strokeDasharray="3 4"
+                className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus:opacity-100"
+              />
+              {series.map((s, j) => (
+                <circle key={s.name} cx={xp(i)} cy={yp(s.ys[i])} r={phone ? 3.5 : 4} fill={colorOf(s, j)} stroke="var(--color-bench)" strokeWidth={2} />
+              ))}
+              {showX(i) && (
+                <text x={xp(i)} y={H - B + 18} textAnchor="middle" fill="var(--color-ink-soft)">
+                  {c}
+                </text>
+              )}
+              <Tip x={xp(i)} mid={(L + W - R) / 2} W={W} top={T + 4} rows={series.map((s, j) => ({ name: s.name, value: n(s.ys[i]), color: colorOf(s, j) }))} />
+            </g>
+          );
+        })}
+        <text x={phone ? 0 : L} y={H - 6} fontSize={12} fill="var(--color-ink-soft)">
+          {xLabel}
+        </text>
+      </svg>
+    );
+  };
   return (
     <ChartCard>
       <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
@@ -238,57 +323,9 @@ export function Lines({
           </span>
         ))}
       </p>
-      <div role="region" aria-label={`${summary}, scrolls sideways on small screens`} tabIndex={0} className="mt-3 overflow-x-auto">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} className="mx-auto w-full min-w-[34rem] max-w-3xl">
-          {ticks.map((v) => (
-            <g key={v} fontSize={12}>
-              <line x1={L} x2={W - R} y1={yp(v)} y2={yp(v)} stroke="var(--color-rule)" />
-              <text x={L - 8} y={yp(v) + 4} textAnchor="end" fill="var(--color-ink-soft)">
-                {n(v)}
-              </text>
-            </g>
-          ))}
-          <text x={L - 8} y={T - 14} textAnchor="end" fontSize={12} fill="var(--color-ink-soft)">
-            {unit}
-          </text>
-          {series.map((s, i) => (
-            <path key={s.name} d={path(s.ys)} fill="none" stroke={colorOf(s, i)} strokeWidth={2} strokeLinejoin="round" />
-          ))}
-          {ends.map((e) => (
-            <text key={e.name} x={W - R + 8} y={e.y + 4} fontSize={13} fontWeight={500} fill="var(--color-ink)">
-              {e.name}
-            </text>
-          ))}
-          {x.map((c, i) => {
-            const before = i ? xp(i - 1) : xp(i);
-            const after = i < x.length - 1 ? xp(i + 1) : xp(i);
-            return (
-              // Focusable so a tap on a phone shows the same values a mouse does.
-              <g key={c} className="group outline-none" fontSize={12} tabIndex={-1}>
-                <rect x={(before + xp(i)) / 2} y={T} width={(after - before) / 2} height={H - T - B} fill="transparent" />
-                <line
-                  x1={xp(i)}
-                  x2={xp(i)}
-                  y1={T}
-                  y2={H - B}
-                  stroke="var(--color-ink-soft)"
-                  strokeDasharray="3 4"
-                  className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus:opacity-100"
-                />
-                {series.map((s, j) => (
-                  <circle key={s.name} cx={xp(i)} cy={yp(s.ys[i])} r={4} fill={colorOf(s, j)} stroke="var(--color-bench)" strokeWidth={2} />
-                ))}
-                <text x={xp(i)} y={H - B + 18} textAnchor="middle" fill="var(--color-ink-soft)">
-                  {c}
-                </text>
-                <Tip x={xp(i)} mid={(L + W - R) / 2} W={W} top={T + 4} rows={series.map((s, j) => ({ name: s.name, value: n(s.ys[i]), color: colorOf(s, j) }))} />
-              </g>
-            );
-          })}
-          <text x={L} y={H - 6} fontSize={12} fill="var(--color-ink-soft)">
-            {xLabel}
-          </text>
-        </svg>
+      <div className="mt-3 sm:hidden">{draw(true)}</div>
+      <div role="region" aria-label={`${summary}, scrolls sideways on small screens`} tabIndex={0} className="mt-3 hidden overflow-x-auto sm:block">
+        {draw(false)}
       </div>
     </ChartCard>
   );
@@ -342,49 +379,155 @@ export function TimeLines({
   // Written after each value in the hover box, such as "tokens".
   hoverUnit?: string;
 }) {
-  const [W, H, L, R, T, B] = [720, 330, 62, 128, 30, 46];
-  const xp = (v: number) => L + ((v - xMin) / (xMax - xMin)) * (W - L - R);
-  const yp = (v: number) => H - B - ((v - yMin) / (yMax - yMin)) * (H - T - B);
   const n = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: digits });
   const colorOf = (s: { color?: number }, i: number) => lineColors[s.color ?? i];
   const inside = (pts: [number, number][]) => pts.filter(([x]) => x >= xMin && x <= xMax);
   const near = (pts: [number, number][], x: number) => inside(pts).reduce((a, p) => (Math.abs(p[0] - x) < Math.abs(a[0] - x) ? p : a));
-  const path = (pts: [number, number][]) =>
-    inside(pts)
-      .map(([x, y], i) => `${i ? "L" : "M"}${xp(x).toFixed(1)} ${yp(y).toFixed(1)}`)
-      .join(" ");
   const yTicks = Array.from({ length: Math.floor((yMax - yMin) / yStep) + 1 }, (_, i) => yMin + i * yStep);
   const xTicks = Array.from({ length: Math.floor((xMax - xMin) / xStep) + 1 }, (_, i) => xMin + i * xStep);
-  // End labels sit just past each line's own last point, pushed apart where they would overlap and kept inside the
-  // plot: walked down 16 units apart, then, if the lowest runs off the bottom, walked back up from it.
-  const ends = series
-    .map((s, i) => {
-      const last = inside(s.points).at(-1)!;
-      return { name: s.name, x: xp(last[0]) + 8, y: yp(last[1]), i };
-    })
-    .sort((a, b) => a.y - b.y);
-  ends.forEach((e, k) => {
-    if (k && e.y - ends[k - 1].y < 16) e.y = ends[k - 1].y + 16;
-  });
-  for (let k = ends.length - 1; k >= 0; k--) {
-    const floor = k === ends.length - 1 ? H - B - 6 : ends[k + 1].y - 16;
-    if (ends[k].y > floor) ends[k].y = floor;
-  }
   const lastX = (s: { points: [number, number][] }) => inside(s.points).at(-1)![0];
   const firstX = (s: { points: [number, number][] }) => inside(s.points)[0][0];
   const halo = { paintOrder: "stroke" as const, stroke: "var(--color-bench)", strokeWidth: 4, strokeLinejoin: "round" as const };
-  // The event's label goes above its dot, or below it where that would land on the band's or the rule's label.
-  const mark =
-    marker &&
-    (() => {
-      const s = series.find((v) => v.name === marker.series)!;
-      const p = near(s.points, marker.x);
-      const x = xp(p[0]);
-      const y = yp(p[1]);
-      const clash = (ly: number, lx: number) => Math.abs(y - 9 - ly) < 16 && Math.abs(x + 9 - lx) < 160;
-      const below = (band && clash(T + 16, xp(band.from) + 8)) || (rule && clash(yp(rule.y) - 7, L + 8));
-      return { x, y, labelY: below ? y + 20 : y - 9, color: colorOf(s, series.indexOf(s)) };
-    })();
+  // Drawn twice, as Lines is: wide from sm up, and narrower on a phone, where the end labels give way to the legend,
+  // the x labels thin to about six, and a label that would run off the right edge turns to end at its point.
+  const draw = (phone: boolean) => {
+    const [W, H, T, B] = phone ? [330, 290, 30, 44] : [720, 330, 30, 46];
+    const L = phone ? Math.max(30, Math.max(...yTicks.map((v) => n(v).length)) * charW + 12) : 62;
+    const R = phone ? 14 : 128;
+    const xp = (v: number) => L + ((v - xMin) / (xMax - xMin)) * (W - L - R);
+    const yp = (v: number) => H - B - ((v - yMin) / (yMax - yMin)) * (H - T - B);
+    const path = (pts: [number, number][]) =>
+      inside(pts)
+        .map(([x, y], i) => `${i ? "L" : "M"}${xp(x).toFixed(1)} ${yp(y).toFixed(1)}`)
+        .join(" ");
+    const every = phone ? Math.ceil(xTicks.length / 6) : 1;
+    // A label starting at x stays inside the canvas: past the right edge it ends at x instead.
+    const fit = (x: number, text: string, gap = 9) => (x + gap + text.length * charW > W - 4 ? { x: x - gap, textAnchor: "end" as const } : { x: x + gap });
+    // End labels sit just past each line's own last point, pushed apart where they would overlap and kept inside the
+    // plot: walked down 16 units apart, then, if the lowest runs off the bottom, walked back up from it.
+    const ends = series
+      .map((s, i) => {
+        const last = inside(s.points).at(-1)!;
+        return { name: s.name, x: xp(last[0]) + 8, y: yp(last[1]), i };
+      })
+      .sort((a, b) => a.y - b.y);
+    ends.forEach((e, k) => {
+      if (k && e.y - ends[k - 1].y < 16) e.y = ends[k - 1].y + 16;
+    });
+    for (let k = ends.length - 1; k >= 0; k--) {
+      const floor = k === ends.length - 1 ? H - B - 6 : ends[k + 1].y - 16;
+      if (ends[k].y > floor) ends[k].y = floor;
+    }
+    // The event's label goes above its dot, or below it where that would land on the band's or the rule's label.
+    const mark =
+      marker &&
+      (() => {
+        const s = series.find((v) => v.name === marker.series)!;
+        const p = near(s.points, marker.x);
+        const x = xp(p[0]);
+        const y = yp(p[1]);
+        const clash = (ly: number, lx: number) => Math.abs(y - 9 - ly) < 16 && Math.abs(x + 9 - lx) < 160;
+        const below = (band && clash(T + 16, xp(band.from) + 8)) || (rule && clash(yp(rule.y) - 7, L + 8));
+        return { x, y, labelY: below ? y + 20 : y - 9, color: colorOf(s, series.indexOf(s)) };
+      })();
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} className={phone ? "mx-auto w-full max-w-md" : "mx-auto w-full min-w-[34rem] max-w-3xl"}>
+        {band && <rect x={xp(band.from)} y={T} width={xp(band.to) - xp(band.from)} height={H - T - B} fill="color-mix(in srgb, #d9480f 9%, transparent)" />}
+        {spans?.at.map((sp) => (
+          <rect key={sp.from} x={xp(sp.from)} y={T} width={Math.max(xp(sp.to) - xp(sp.from), 2)} height={H - T - B} fill="color-mix(in srgb, #d9480f 22%, transparent)" />
+        ))}
+        {yTicks.map((v) => (
+          <g key={v} fontSize={12}>
+            <line x1={L} x2={W - R} y1={yp(v)} y2={yp(v)} stroke="var(--color-rule)" />
+            <text x={L - 8} y={yp(v) + 4} textAnchor="end" fill="var(--color-ink-soft)">
+              {n(v)}
+            </text>
+          </g>
+        ))}
+        <text x={phone ? 0 : L - 8} y={T - 14} textAnchor={phone ? "start" : "end"} fontSize={12} fill="var(--color-ink-soft)">
+          {unit}
+        </text>
+        {xTicks.map((v, k) =>
+          k % every ? null : (
+            <text key={v} x={xp(v)} y={H - B + 18} textAnchor="middle" fontSize={12} fill="var(--color-ink-soft)">
+              {v}
+            </text>
+          ),
+        )}
+        {rule && (
+          <g fontSize={12}>
+            <line x1={L} x2={W - R} y1={yp(rule.y)} y2={yp(rule.y)} stroke="var(--color-ink)" strokeDasharray="5 4" />
+            <text x={L + 8} y={yp(rule.y) - 7} fill="var(--color-ink)" {...halo}>
+              {rule.label}
+            </text>
+          </g>
+        )}
+        {series.map((s, i) => (
+          <path key={s.name} d={path(s.points)} fill="none" stroke={colorOf(s, i)} strokeWidth={2} strokeLinejoin="round" />
+        ))}
+        {band && (
+          <text {...fit(xp(band.from), band.label, 8)} y={T + 16} fontSize={12} fill="var(--color-ink)" {...halo}>
+            {band.label}
+          </text>
+        )}
+        {mark && (
+          <g fontSize={12}>
+            <circle cx={mark.x} cy={mark.y} r={5} fill={mark.color} stroke="var(--color-bench)" strokeWidth={2} />
+            <text {...fit(mark.x, marker!.label)} y={mark.labelY} fill="var(--color-ink)" {...halo}>
+              {marker!.label}
+            </text>
+          </g>
+        )}
+        {!phone &&
+          ends.map((e) => (
+            <text key={e.name} x={e.x} y={e.y + 4} fontSize={13} fontWeight={500} fill="var(--color-ink)" {...halo}>
+              {e.name}
+            </text>
+          ))}
+        {stops.map((x, k) => {
+          const before = k ? xp(stops[k - 1]) : L;
+          const after = k < stops.length - 1 ? xp(stops[k + 1]) : W - R;
+          return (
+            // Focusable so a tap on a phone shows the same values a mouse does.
+            <g key={x} className="group outline-none" fontSize={12} tabIndex={-1}>
+              <rect x={(before + xp(x)) / 2} y={T} width={(after - before) / 2} height={H - T - B} fill="transparent" />
+              <line
+                x1={xp(x)}
+                x2={xp(x)}
+                y1={T}
+                y2={H - B}
+                stroke="var(--color-ink-soft)"
+                strokeDasharray="3 4"
+                className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus:opacity-100"
+              />
+              <g className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus:opacity-100">
+                {series.map((s, j) => {
+                  if (x > lastX(s) + 1e-9 || x < firstX(s) - 1e-9) return null;
+                  const p = near(s.points, x);
+                  return <circle key={s.name} cx={xp(p[0])} cy={yp(p[1])} r={4} fill={colorOf(s, j)} stroke="var(--color-bench)" strokeWidth={2} />;
+                })}
+              </g>
+              <Tip
+                x={xp(x)}
+                mid={(L + W - R) / 2}
+                W={W}
+                top={T + 4}
+                header={hover ? hover.replace("{x}", n(x)) : `${xLabel.split(",")[0]}: ${n(x)}`}
+                rows={series.map((s, j) => ({
+                  name: s.name,
+                  value: x > lastX(s) + 1e-9 ? "ended" : x < firstX(s) - 1e-9 ? "not recorded" : `${n(near(s.points, x)[1])}${hoverUnit ? ` ${hoverUnit}` : ""}`,
+                  color: colorOf(s, j),
+                }))}
+              />
+            </g>
+          );
+        })}
+        <text x={phone ? 0 : L} y={H - 6} fontSize={12} fill="var(--color-ink-soft)">
+          {xLabel}
+        </text>
+      </svg>
+    );
+  };
   return (
     <ChartCard>
       <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
@@ -401,99 +544,9 @@ export function TimeLines({
           </span>
         )}
       </p>
-      <div role="region" aria-label={`${summary}, scrolls sideways on small screens`} tabIndex={0} className="mt-3 overflow-x-auto">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} className="mx-auto w-full min-w-[34rem] max-w-3xl">
-          {band && <rect x={xp(band.from)} y={T} width={xp(band.to) - xp(band.from)} height={H - T - B} fill="color-mix(in srgb, #d9480f 9%, transparent)" />}
-          {spans?.at.map((sp) => (
-            <rect key={sp.from} x={xp(sp.from)} y={T} width={Math.max(xp(sp.to) - xp(sp.from), 2)} height={H - T - B} fill="color-mix(in srgb, #d9480f 22%, transparent)" />
-          ))}
-          {yTicks.map((v) => (
-            <g key={v} fontSize={12}>
-              <line x1={L} x2={W - R} y1={yp(v)} y2={yp(v)} stroke="var(--color-rule)" />
-              <text x={L - 8} y={yp(v) + 4} textAnchor="end" fill="var(--color-ink-soft)">
-                {n(v)}
-              </text>
-            </g>
-          ))}
-          <text x={L - 8} y={T - 14} textAnchor="end" fontSize={12} fill="var(--color-ink-soft)">
-            {unit}
-          </text>
-          {xTicks.map((v) => (
-            <text key={v} x={xp(v)} y={H - B + 18} textAnchor="middle" fontSize={12} fill="var(--color-ink-soft)">
-              {v}
-            </text>
-          ))}
-          {rule && (
-            <g fontSize={12}>
-              <line x1={L} x2={W - R} y1={yp(rule.y)} y2={yp(rule.y)} stroke="var(--color-ink)" strokeDasharray="5 4" />
-              <text x={L + 8} y={yp(rule.y) - 7} fill="var(--color-ink)" {...halo}>
-                {rule.label}
-              </text>
-            </g>
-          )}
-          {series.map((s, i) => (
-            <path key={s.name} d={path(s.points)} fill="none" stroke={colorOf(s, i)} strokeWidth={2} strokeLinejoin="round" />
-          ))}
-          {band && (
-            <text x={xp(band.from) + 8} y={T + 16} fontSize={12} fill="var(--color-ink)" {...halo}>
-              {band.label}
-            </text>
-          )}
-          {mark && (
-            <g fontSize={12}>
-              <circle cx={mark.x} cy={mark.y} r={5} fill={mark.color} stroke="var(--color-bench)" strokeWidth={2} />
-              <text x={mark.x + 9} y={mark.labelY} fill="var(--color-ink)" {...halo}>
-                {marker!.label}
-              </text>
-            </g>
-          )}
-          {ends.map((e) => (
-            <text key={e.name} x={e.x} y={e.y + 4} fontSize={13} fontWeight={500} fill="var(--color-ink)" {...halo}>
-              {e.name}
-            </text>
-          ))}
-          {stops.map((x, k) => {
-            const before = k ? xp(stops[k - 1]) : L;
-            const after = k < stops.length - 1 ? xp(stops[k + 1]) : W - R;
-            return (
-              // Focusable so a tap on a phone shows the same values a mouse does.
-              <g key={x} className="group outline-none" fontSize={12} tabIndex={-1}>
-                <rect x={(before + xp(x)) / 2} y={T} width={(after - before) / 2} height={H - T - B} fill="transparent" />
-                <line
-                  x1={xp(x)}
-                  x2={xp(x)}
-                  y1={T}
-                  y2={H - B}
-                  stroke="var(--color-ink-soft)"
-                  strokeDasharray="3 4"
-                  className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus:opacity-100"
-                />
-                <g className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus:opacity-100">
-                  {series.map((s, j) => {
-                    if (x > lastX(s) + 1e-9 || x < firstX(s) - 1e-9) return null;
-                    const p = near(s.points, x);
-                    return <circle key={s.name} cx={xp(p[0])} cy={yp(p[1])} r={4} fill={colorOf(s, j)} stroke="var(--color-bench)" strokeWidth={2} />;
-                  })}
-                </g>
-                <Tip
-                  x={xp(x)}
-                  mid={(L + W - R) / 2}
-                  W={W}
-                  top={T + 4}
-                  header={hover ? hover.replace("{x}", n(x)) : `${xLabel.split(",")[0]}: ${n(x)}`}
-                  rows={series.map((s, j) => ({
-                    name: s.name,
-                    value: x > lastX(s) + 1e-9 ? "ended" : x < firstX(s) - 1e-9 ? "not recorded" : `${n(near(s.points, x)[1])}${hoverUnit ? ` ${hoverUnit}` : ""}`,
-                    color: colorOf(s, j),
-                  }))}
-                />
-              </g>
-            );
-          })}
-          <text x={L} y={H - 6} fontSize={12} fill="var(--color-ink-soft)">
-            {xLabel}
-          </text>
-        </svg>
+      <div className="mt-3 sm:hidden">{draw(true)}</div>
+      <div role="region" aria-label={`${summary}, scrolls sideways on small screens`} tabIndex={0} className="mt-3 hidden overflow-x-auto sm:block">
+        {draw(false)}
       </div>
     </ChartCard>
   );
@@ -510,7 +563,8 @@ export function Seats({ rows, caption }: { rows: { name: string; count: number; 
             <p className="text-sm">
               <span className="font-medium">{r.name}</span> <span className="tabular-nums">{r.shown}</span>
             </p>
-            <div aria-hidden className="mt-1.5 flex flex-wrap gap-1">
+            {/* Ten to a row on a phone, so two counts that wrap stay comparable by rows. */}
+            <div aria-hidden className="mt-1.5 grid w-fit grid-cols-10 gap-1 sm:flex sm:w-auto sm:flex-wrap">
               {Array.from({ length: Math.ceil(r.count) }, (_, i) => {
                 const part = Math.min(r.count - i, 1);
                 return (
@@ -559,14 +613,17 @@ export function Dots({ a, b, rows, from, to }: { a: string; b: string; rows: { l
                 className="absolute top-1/2 h-0.5 -translate-y-1/2 bg-ink/25"
                 style={{ left: at(Math.min(r.a, r.b)), width: `${(Math.abs(r.a - r.b) / (to - from)) * 100}%` }}
               />
-              {[
-                [r.a, seriesA],
-                [r.b, seriesB],
-              ].map(([v, c]) => (
+              {/* Two dots that would merge into one sit just above and below the line instead. */}
+              {(
+                [
+                  [r.a, seriesA, "-translate-y-[95%]"],
+                  [r.b, seriesB, "-translate-y-[5%]"],
+                ] as const
+              ).map(([v, c, apart]) => (
                 <span
-                  key={String(c)}
-                  className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bench"
-                  style={{ left: at(v as number), backgroundColor: c as string }}
+                  key={c}
+                  className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 rounded-full border-2 border-bench ${Math.abs(r.a - r.b) / (to - from) < 0.04 ? apart : "-translate-y-1/2"}`}
+                  style={{ left: at(v), backgroundColor: c }}
                 />
               ))}
             </div>
@@ -577,11 +634,12 @@ export function Dots({ a, b, rows, from, to }: { a: string; b: string; rows: { l
   );
 }
 
-// Which processor does each job best on each machine. The pick is solid and the other is faint.
+// Which processor does each job best on each machine. The pick is named beside its value; a measured range is solid to
+// its low end and faint to its high end.
 export function Picks({
   machines,
 }: {
-  machines: { name: string; first?: boolean; jobs: { job: string; options: { name: string; value: number; shown: string; pick?: boolean }[] }[] }[];
+  machines: { name: string; first?: boolean; jobs: { job: string; options: { name: string; value: number; low?: number; shown: string; pick?: boolean }[] }[] }[];
 }) {
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -602,14 +660,13 @@ export function Picks({
                     {j.options.map((o) => (
                       <li key={o.name} className="flex h-5 items-center gap-1.5 text-xs tabular-nums">
                         <span className="w-20 shrink-0 text-ink-soft">{o.name}</span>
+                        {/* Solid to the low end of a range, faint to the high end, as PairBars draws ranges. */}
                         <span
-                          className="h-2.5 rounded-r"
-                          style={{
-                            width: `calc((100% - 13rem) * ${o.value / top})`,
-                            minWidth: "2px",
-                            backgroundColor: o.pick ? color : `color-mix(in srgb, ${color} 30%, transparent)`,
-                          }}
-                        />
+                          className="relative h-2.5 rounded-r"
+                          style={{ width: `calc((100% - 13rem) * ${o.value / top})`, minWidth: "2px", backgroundColor: `color-mix(in srgb, ${color} 35%, transparent)` }}
+                        >
+                          <span className="absolute inset-y-0 left-0 rounded-r" style={{ width: `${((o.low ?? o.value) / o.value) * 100}%`, backgroundColor: color }} />
+                        </span>
                         <span className={`whitespace-nowrap ${o.pick ? "font-medium" : ""}`}>
                           {o.shown}
                           {o.pick ? ", the pick" : ""}

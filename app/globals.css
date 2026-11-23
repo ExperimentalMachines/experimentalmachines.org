@@ -72,6 +72,23 @@ body {
   }
 }
 
+/* A box that scrolls sideways shows a soft shadow on the side that has more to
+   see, and none when everything fits: the two covers scroll with the content
+   (local) and hide the shadows (scroll) only at the ends. --surface is the
+   colour behind the box, white on a post and the card's grey inside a chart
+   card; a sticky first column paints the same colour. */
+@layer components {
+  .scroll-cue {
+    --cue: var(--surface, #ffffff);
+    background:
+      linear-gradient(to right, var(--cue) 30%, transparent) left center / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, var(--cue) 30%, transparent) right center / 2.5rem 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, rgb(17 22 51 / 0.2), transparent) left center / 1rem 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgb(17 22 51 / 0.2), transparent) right center / 1rem 100% no-repeat scroll;
+    background-color: var(--cue);
+  }
+}
+
 /* Focus rings on the homepage's cobalt hero are white to be seen. Unlayered,
    like the site-wide :focus-visible rule it overrides. */
 .home .on-blue :focus-visible {

@@ -3,21 +3,25 @@
 import { useRef, useState } from "react";
 import { ChipKey, Mark, chip, chips } from "@/components/openweights/chips";
 import {
+  parseIdentity,
+  qwenKvKbPerToken,
   windowCells,
   windowConditions,
   windowControl,
   windowIdent,
   windowProbe,
-  windowRatio,
+  windowTurns,
   type WindowCell,
 } from "@/lib/openweights-window";
 
 // The window study's four charts, all following the condition picked above
 // them: resident memory after load, the paired speed probe, grades by window
-// and replies identical to the largest window. The geometry and scales are the
-// original page's. Each phone keeps its colour and marker shape (chips.tsx);
-// hollow markers are a second run of the same file. Hover or focus a point for
-// its numbers; "Every number" below the charts has them all.
+// and replies identical to the largest window. Each phone keeps its colour and
+// marker shape (chips.tsx); hollow markers are a second run of the same file.
+// Every chart is drawn twice: the wide drawing from sm up, and a 330-unit one
+// on a phone, where the three small multiples stack instead of sitting side by
+// side, so nothing has to be panned. Hover or focus a point for its numbers;
+// "Every number" below the charts has them all.
 
 const INK = "var(--color-ink)";
 const SOFT = "var(--color-ink-soft)";
@@ -39,15 +43,19 @@ const frac = (s: string) => {
   const m = /(\d+)\/(\d+)/.exec(s);
   return m ? [+m[1], +m[2]] : null;
 };
-const ratioOf = (s: string) => {
-  const m = /([\d.]+) \(([\d.]+) to ([\d.]+)\)/.exec(s);
-  return m ? [+m[1], +m[2], +m[3]] : null;
-};
 const winsOf = (m: string) => [...new Set(cellsOf(m).map((c) => win(c.window)))].sort((a, b) => a - b);
 const adjacent = (a: number, b: number) => WINDOWS.indexOf(b) - WINDOWS.indexOf(a) === 1;
 const shortName = (m: string) => SHORT[m].split(",")[0];
+const gb = (mb: number) => (mb / 1000).toFixed(1);
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const n = s.length;
+  return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
+};
 // x is the window on a log2 scale, 2k to 32k.
 const xw = (w: number, l: number, r: number) => l + ((Math.log2(w) - 1) / (5 - 1)) * (r - l);
+// Spreads the four phones' marks a little apart at one window, so equal grades do not hide each other.
+const dodge = (id: string, phone: boolean) => (chips.findIndex((c) => c.id === id) - 1.5) * (phone ? 3 : 3.5);
 
 type Tip = { x: number; y: number; lines: string[] } | null;
 // The props that make an SVG mark a focusable point with a readout.
@@ -62,7 +70,8 @@ type PointProps = {
   onBlur: () => void;
 };
 type Pt = (text: string) => PointProps;
-type ChartProps = { model: string; pt: Pt };
+type ChartProps = { model: string; pt: Pt; phone: boolean };
+type Box = { l: number; r: number; t: number; b: number };
 
 // An × where a run ended early or compared too few prompts.
 const Cross = ({ x, y, color, ...rest }: { x: number; y: number; color: string } & PointProps) => (
@@ -72,18 +81,18 @@ const Cross = ({ x, y, color, ...rest }: { x: number; y: number; color: string }
   </g>
 );
 
-function WindowAxis({ l, r, t, b, H, label }: { l: number; r: number; t: number; b: number; H: number; label: string }) {
+function WindowAxis({ l, r, t, b, H, label, fs }: { l: number; r: number; t: number; b: number; H: number; label: string; fs: number }) {
   return (
     <>
       {WINDOWS.map((w) => (
         <g key={w}>
           <line x1={xw(w, l, r)} x2={xw(w, l, r)} y1={t} y2={b} stroke={RULE} />
-          <text x={xw(w, l, r)} y={b + 18} textAnchor="middle" fontSize={11.5} fill={SOFT} className="tabular-nums">
+          <text x={xw(w, l, r)} y={b + 18} textAnchor="middle" fontSize={fs} fill={SOFT} className="tabular-nums">
             {w}k
           </text>
         </g>
       ))}
-      <text x={(l + r) / 2} y={H - 6} textAnchor="middle" fontSize={12} fill={SOFT}>
+      <text x={(l + r) / 2} y={H - 6} textAnchor="middle" fontSize={fs + 0.5} fill={SOFT}>
         {label}
       </text>
     </>
@@ -91,65 +100,62 @@ function WindowAxis({ l, r, t, b, H, label }: { l: number; r: number; t: number;
 }
 
 // ---------- memory ----------
-function MemoryChart({ model, pt }: ChartProps) {
-  const W = 640;
-  const H = 360;
-  const M = { l: 58, r: 20, t: 16, b: 44 };
+// Lines: the Dimensity 9500s in the speed probe, joined only between neighbouring windows that were both
+// measured (Qwen3 ran only 2k and 32k, so its two points stand apart). Marks: the picked model's graded runs
+// on the other three phones, where memory after load was logged.
+function MemoryChart({ model, pt, phone }: ChartProps) {
+  const W = phone ? 330 : 640;
+  const H = phone ? 300 : 360;
+  const M = phone ? { l: 44, r: 14, t: 16, b: 44 } : { l: 58, r: 20, t: 16, b: 44 };
+  const fs = phone ? 11 : 11.5;
   const YMAX = 9000;
   const y = (mb: number) => H - M.b - (mb / YMAX) * (H - M.t - M.b);
   const x = (w: number) => xw(w, M.l, W - M.r);
+  const picked = baseOf(model);
+  const phones = windowCells.filter((c) => c.model === picked && c.phone !== "D9500s" && !c.phone.endsWith(" repeat") && /^\d+$/.test(c.rss_load));
+  const probeTop = Math.max(...windowProbe.filter((p) => p.file.startsWith(picked + "-")).map((p) => p.rss));
   return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      role="group"
-      aria-label={`Resident memory after load against exported window, ${SHORT[model]} highlighted`}
-      className="mx-auto w-full min-w-[34rem] max-w-3xl"
-    >
-      {[0, 2, 4, 6, 8].map((gb) => (
-        <g key={gb}>
-          <line x1={M.l} x2={W - M.r} y1={y(gb * 1000)} y2={y(gb * 1000)} stroke={RULE} />
-          <text x={M.l - 8} y={y(gb * 1000) + 4} textAnchor="end" fontSize={11.5} fill={SOFT} className="tabular-nums">
-            {gb} GB
+    <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`Resident memory after load against exported window, ${SHORT[model]} highlighted`} className="mx-auto w-full max-w-3xl">
+      {[0, 2, 4, 6, 8].map((g) => (
+        <g key={g}>
+          <line x1={M.l} x2={W - M.r} y1={y(g * 1000)} y2={y(g * 1000)} stroke={RULE} />
+          <text x={M.l - 8} y={y(g * 1000) + 4} textAnchor="end" fontSize={fs} fill={SOFT} className="tabular-nums">
+            {g} GB
           </text>
         </g>
       ))}
-      <WindowAxis l={M.l} r={W - M.r} t={M.t} b={H - M.b} H={H} label="Exported context window, tokens" />
+      <WindowAxis l={M.l} r={W - M.r} t={M.t} b={H - M.b} H={H} label="Exported context window, tokens" fs={fs} />
       <line x1={M.l} x2={W - M.r} y1={y(6000)} y2={y(6000)} stroke={SOFT} strokeDasharray="4 4" />
-      <text x={M.l + 6} y={y(6000) - 6} fontSize={11.5} fill={SOFT}>
-        6 GB, the memory guards&apos; threshold that stopped Qwen3 at 32k
+      <text x={M.l + 6} y={y(6000) - 6} fontSize={fs} fill={SOFT}>
+        {phone ? "6 GB guard limit" : "6 GB, the memory guards' limit on the 12 GB phones"}
       </text>
       {BASES.map((m) => {
         const pts = windowProbe
           .filter((p) => p.file.startsWith(m + "-"))
           .map((p) => [win(p.file.slice(m.length + 1)), p.rss] as const)
           .sort((a, b) => a[0] - b[0]);
-        const on = m === baseOf(model);
+        const on = m === picked;
         const col = on ? INK : SOFT;
         const last = pts[pts.length - 1];
+        // The lowest line's label goes under its last point, clear of the line above it.
+        const lowest = last[1] === Math.min(...BASES.map((b) => Math.max(...windowProbe.filter((p) => p.file.startsWith(b + "-")).map((p) => p.rss))));
+        const d = pts
+          .slice(1)
+          .map((p, i) => (adjacent(pts[i][0], p[0]) ? `M${x(pts[i][0])},${y(pts[i][1])} L${x(p[0])},${y(p[1])}` : ""))
+          .join(" ");
         return (
           <g key={m}>
-            <path
-              d={pts.map((p, i) => `${i ? "L" : "M"}${x(p[0])},${y(p[1])}`).join(" ")}
-              fill="none"
-              stroke={col}
-              strokeWidth={on ? 2.2 : 1.2}
-              strokeDasharray={on ? undefined : "2 3"}
-              opacity={on ? 1 : 0.7}
-            />
+            {d && <path d={d} fill="none" stroke={col} strokeWidth={on ? 2.2 : 1.2} strokeDasharray={on ? undefined : "2 3"} opacity={on ? 1 : 0.7} />}
             {pts.map((p) => {
               const cell = cellsOf(m).find((c) => win(c.window) === p[0]);
-              const t =
-                `${shortName(m)} at ${p[0]}k\nResident after load ${(p[1] / 1000).toFixed(2)} GB\nFile ${cell ? cell.file : "-"}` +
-                (pts.length > 1
-                  ? `\nResident-process delta against ${pts[0][0]}k: ${((p[1] - pts[0][1]) / 1000).toFixed(2)} GB (whole process, not a KV-only measurement)`
-                  : "");
+              const t = `${shortName(m)} at ${p[0]}k on the Dimensity 9500s\nResident after load ${gb(p[1])} GB\nFile ${cell ? cell.file : "-"}`;
               return <circle key={p[0]} cx={x(p[0])} cy={y(p[1])} r={on ? 5.5 : 4} fill={on ? INK : PANEL} stroke={col} strokeWidth={1.6} {...pt(t)} />;
             })}
             <text
               x={x(last[0]) - 9}
-              y={y(last[1]) - 9}
+              y={y(last[1]) + (lowest ? (phone ? 27 : 20) : -9)}
               textAnchor="end"
-              fontSize={11.5}
+              fontSize={fs}
               fontWeight={on ? 700 : 500}
               fill={col}
               stroke={PANEL}
@@ -157,8 +163,49 @@ function MemoryChart({ model, pt }: ChartProps) {
               paintOrder="stroke"
               className="pointer-events-none"
             >
-              {shortName(m)} {(last[1] / 1000).toFixed(1)} GB
+              {shortName(m)} {gb(last[1])} GB
             </text>
+            {/* A first point with no line to the next (Qwen3 ran only 2k and 32k) gets its own label. */}
+            {pts.length > 1 && !adjacent(pts[0][0], pts[1][0]) && (
+              <text
+                x={x(pts[0][0]) + 10}
+                y={y(pts[0][1]) - 14}
+                fontSize={fs}
+                fontWeight={on ? 700 : 500}
+                fill={col}
+                stroke={PANEL}
+                strokeWidth={3}
+                paintOrder="stroke"
+                className="pointer-events-none"
+              >
+                {shortName(m)} {gb(pts[0][1])} GB
+              </text>
+            )}
+          </g>
+        );
+      })}
+      {phones.map((c) => {
+        const ch = chip(c.phone)!;
+        const mb = parseInt(c.rss_load, 10);
+        const cx = x(win(c.window)) + dodge(c.phone, phone) * 2;
+        const far = mb - probeTop > 1000;
+        return (
+          <g key={`${c.phone} ${c.window}`}>
+            <Mark
+              shape={ch.shape}
+              x={cx}
+              y={y(mb)}
+              r={4.5}
+              fill={ch.color}
+              stroke={PANEL}
+              strokeWidth={1.2}
+              {...pt(`${shortName(picked)} at ${c.window} on the ${ch.name} (${ch.where.split(",")[0]})\nResident after load ${gb(mb)} GB`)}
+            />
+            {far && (
+              <text x={cx - 10} y={y(mb) + 4} textAnchor="end" fontSize={fs} fontWeight={700} fill={INK} stroke={PANEL} strokeWidth={3} paintOrder="stroke" className="pointer-events-none">
+                {ch.where.split(",")[0]} {gb(mb)} GB
+              </text>
+            )}
           </g>
         );
       })}
@@ -167,63 +214,71 @@ function MemoryChart({ model, pt }: ChartProps) {
 }
 
 // ---------- speed ----------
-function SpeedChart({ model, pt }: ChartProps) {
-  const W = 640;
-  const H = 360;
-  const M = { l: 58, r: 20, t: 16, b: 44 };
+// Each turn of a file divided by the same pass and turn of the model's smallest window: the large mark is the
+// median of the six, the small dots are the six.
+function SpeedChart({ model, pt, phone }: ChartProps) {
+  const W = phone ? 330 : 640;
+  const H = phone ? 290 : 360;
+  const M = phone ? { l: 50, r: 14, t: 16, b: 44 } : { l: 58, r: 20, t: 16, b: 44 };
+  const fs = phone ? 11 : 11.5;
   const Y0 = 0.75;
   const Y1 = 1.25;
   const y = (v: number) => H - M.b - ((v - Y0) / (Y1 - Y0)) * (H - M.t - M.b);
   const base = baseOf(model);
-  const rows = windowRatio.filter((r) => r.file.startsWith(base + "-"));
-  const first = rows[0] && win(rows[0].file.slice(base.length + 1));
+  const files = windowProbe.filter((p) => p.file.startsWith(base + "-"));
+  const wOf = (f: string) => win(f.slice(base.length + 1));
+  const ref = files.reduce((a, b) => (wOf(a.file) <= wOf(b.file) ? a : b)).file;
+  const ratios = (f: string, k: "prefill" | "decode") =>
+    windowTurns
+      .filter((t) => t.file === f)
+      .map((t) => t[k] / windowTurns.find((u) => u.file === ref && u.pass === t.pass && u.turn === t.turn)![k]);
+  const off = phone ? 6 : 8;
   return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      role="group"
-      aria-label={`${SHORT[model]}: prefill and decode throughput ratio against its smallest window`}
-      className="mx-auto w-full min-w-[34rem] max-w-3xl"
-    >
+    <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${SHORT[model]}: prefill and decode speed against its smallest window, six paired turns per window`} className="mx-auto w-full max-w-3xl">
       {[0.8, 0.9, 1, 1.1, 1.2].map((v) => (
         <g key={v}>
           <line x1={M.l} x2={W - M.r} y1={y(v)} y2={y(v)} stroke={v === 1 ? SOFT : RULE} strokeDasharray={v === 1 ? "4 4" : undefined} />
-          <text x={M.l - 8} y={y(v) + 4} textAnchor="end" fontSize={11.5} fill={SOFT} className="tabular-nums">
+          <text x={M.l - 8} y={y(v) + 4} textAnchor="end" fontSize={fs} fill={SOFT} className="tabular-nums">
             {v.toFixed(2)}
           </text>
         </g>
       ))}
-      <WindowAxis l={M.l} r={W - M.r} t={M.t} b={H - M.b} H={H} label="Exported context window, tokens" />
-      <text transform={`translate(14 ${(M.t + H - M.b) / 2}) rotate(-90)`} textAnchor="middle" fontSize={12} fill={SOFT}>
-        Throughput vs smallest window
+      <WindowAxis l={M.l} r={W - M.r} t={M.t} b={H - M.b} H={H} label="Exported context window, tokens" fs={fs} />
+      <text transform={`translate(14 ${(M.t + H - M.b) / 2}) rotate(-90)`} textAnchor="middle" fontSize={fs + 0.5} fill={SOFT}>
+        {phone ? "Speed vs smallest window" : "Throughput vs smallest window"}
       </text>
-      {rows.map((r) => {
-        const w = win(r.file.slice(base.length + 1));
-        const x = xw(w, M.l, W - M.r);
-        const pr = windowProbe.find((q) => q.file === r.file);
-        const marks: [number[] | null, number, boolean][] = [
-          [ratioOf(r.prefill), x - 7 + (w === 2 ? 8 : 0), true],
-          [ratioOf(r.decode), x + 7 + (w === 2 ? 8 : 0), false],
-        ];
+      {files.map((p) => {
+        const w = wOf(p.file);
+        const x = xw(w, M.l, W - M.r) + (w === WINDOWS[0] ? off + 2 : 0);
         return (
-          <g key={r.file}>
-            {marks.map(([v, xx, solid]) => {
-              if (!v) return null;
-              const vv = v.map((k) => Math.max(Y0, Math.min(Y1, k)));
-              const t = `${shortName(base)} at ${w}k, ${solid ? "prefill" : "decode"}\n${(v[0] * 100).toFixed(1)}% of the ${first}k rate (range ${(v[1] * 100).toFixed(0)} to ${(v[2] * 100).toFixed(0)}%)\n${
-                pr ? (solid ? `Median ${pr.prefill.split(" ")[0]} tok/s prefill, ${pr.prefill_ms} ms for 929 tokens` : `Median ${pr.decode.split(" ")[0]} tok/s decode`) : ""
+          <g key={p.file}>
+            {(["prefill", "decode"] as const).map((k) => {
+              const rs = ratios(p.file, k);
+              const m = median(rs);
+              const xx = x + (k === "prefill" ? -off : off);
+              const t = `${shortName(base)} at ${w}k, ${k}\nMedian ${(m * 100).toFixed(1)}% of the ${wOf(ref)}k rate; six turns ${(Math.min(...rs) * 100).toFixed(0)} to ${(Math.max(...rs) * 100).toFixed(0)}%\n${
+                k === "prefill" ? `Median ${p.prefill.split(" ")[0]} tok/s, ${p.prefill_ms} ms for 929 tokens` : `Median ${p.decode.split(" ")[0]} tok/s`
               }`;
               return (
-                <g key={solid ? "prefill" : "decode"}>
-                  <line x1={xx} x2={xx} y1={y(vv[1])} y2={y(vv[2])} stroke={INK} strokeWidth={1.4} opacity={0.55} />
-                  {solid ? (
-                    <circle cx={xx} cy={y(vv[0])} r={5.5} fill={INK} {...pt(t)} />
+                <g key={k}>
+                  {p.file !== ref &&
+                    rs.map((v, i) => (
+                      <circle
+                        key={i}
+                        cx={xx + (i - 2.5) * (phone ? 1 : 1.4)}
+                        cy={y(Math.max(Y0, Math.min(Y1, v)))}
+                        r={phone ? 1.8 : 2.2}
+                        fill={k === "prefill" ? INK : PANEL}
+                        stroke={INK}
+                        strokeWidth={k === "prefill" ? 0 : 1}
+                        opacity={0.6}
+                        className="pointer-events-none"
+                      />
+                    ))}
+                  {k === "prefill" ? (
+                    <circle cx={xx} cy={y(m)} r={phone ? 4.5 : 5.5} fill={INK} {...pt(t)} />
                   ) : (
-                    <circle cx={xx} cy={y(vv[0])} r={6.5} fill={PANEL} stroke={INK} strokeWidth={2} {...pt(t)} />
-                  )}
-                  {(v[2] > Y1 || v[1] < Y0) && (
-                    <text x={xx} y={v[2] > Y1 ? M.t + 10 : H - M.b - 4} textAnchor="middle" fontSize={10} fill={SOFT}>
-                      {v[2] > Y1 ? `↑ ${v[2].toFixed(2)}` : `↓ ${v[1].toFixed(2)}`}
-                    </text>
+                    <circle cx={xx} cy={y(m)} r={phone ? 5 : 6.5} fill={PANEL} stroke={INK} strokeWidth={2} {...pt(t)} />
                   )}
                 </g>
               );
@@ -231,22 +286,35 @@ function SpeedChart({ model, pt }: ChartProps) {
           </g>
         );
       })}
-      <text x={M.l + 8} y={M.t + 10} fontSize={11} fill={SOFT}>
-        above the dashed line is faster than the smallest window; bars are the min to max of six paired turns
-      </text>
+      {!phone && (
+        <text x={M.l + 8} y={M.t + 10} fontSize={11} fill={SOFT}>
+          above the dashed line is faster than the smallest window
+        </text>
+      )}
     </svg>
   );
 }
 
-// ---------- grades ----------
-function GradesChart({ model, pt }: ChartProps) {
-  const W = 640;
-  const H = 380;
-  const M = { l: 40, r: 12, t: 30, b: 44 };
+// ---------- small multiples ----------
+// Three panels side by side on a wide screen; stacked, each the full width, on a phone.
+function panels(phone: boolean, W: number, l: number, r: number, t: number, ph: number, under: number): Box[] {
   const gap = 26;
-  const cw = (W - M.l - M.r - 2 * gap) / 3;
-  const y = (v: number) => H - M.b - (v / 30) * (H - M.t - M.b);
+  const cw = phone ? W - l - r : (W - l - r - 2 * gap) / 3;
+  return [0, 1, 2].map((i) =>
+    phone ? { l, r: W - r, t: t + i * (ph + under + 30), b: t + i * (ph + under + 30) + ph } : { l: l + i * (cw + gap), r: l + i * (cw + gap) + cw, t, b: t + ph },
+  );
+}
+
+// ---------- grades ----------
+function GradesChart({ model, pt, phone }: ChartProps) {
   const cells = cellsOf(model);
+  const strip = cells.some((c) => !complete(c));
+  const W = phone ? 330 : 640;
+  const L = phone ? 30 : 40;
+  const fs = phone ? 10.5 : 11;
+  const under = 22 + (strip ? 22 : 0);
+  const boxes = panels(phone, W, L, 12, 30, phone ? 120 : 306, under);
+  const H = boxes[2].b + under + 4;
   const cens = model.includes("2.6B") && !model.includes("cap");
   const sets = [
     ["gsm8k", "GSM8K"],
@@ -254,20 +322,15 @@ function GradesChart({ model, pt }: ChartProps) {
     ["bfcl", "BFCL"],
   ] as const;
   return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      role="group"
-      aria-label={`${SHORT[model]}: prompts passed per set against exported window, per chip`}
-      className="mx-auto w-full min-w-[34rem] max-w-3xl"
-    >
+    <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${SHORT[model]}: prompts passed per set against exported window, per chip`} className="mx-auto w-full max-w-3xl">
       {sets.map(([k, label], i) => {
-        const l = M.l + i * (cw + gap);
-        const r = l + cw;
-        const x = (w: number) => xw(w, l + 6, r - 6);
+        const bx = boxes[i];
+        const y = (v: number) => bx.b - (v / 30) * (bx.b - bx.t);
+        const x = (w: number) => xw(w, bx.l + 6, bx.r - 6);
         return (
           <g key={k}>
-            {cens && k !== "bfcl" && <rect x={l - 8} y={M.t - 6} width={cw + 16} height={H - M.b - M.t + 6} fill={BAND} rx={4} />}
-            <text x={l} y={M.t - 12} fontSize={12} fontWeight={600} fill={INK}>
+            {cens && k !== "bfcl" && <rect x={bx.l - 8} y={bx.t - 6} width={bx.r - bx.l + 16} height={bx.b - bx.t + 6} fill={BAND} rx={4} />}
+            <text x={bx.l} y={bx.t - 12} fontSize={12} fontWeight={600} fill={INK}>
               {label}
               {cens && k !== "bfcl" && (
                 <tspan fontWeight={500} fill={WARN}>
@@ -278,20 +341,26 @@ function GradesChart({ model, pt }: ChartProps) {
             </text>
             {[0, 10, 20, 30].map((v) => (
               <g key={v}>
-                <line x1={l} x2={r} y1={y(v)} y2={y(v)} stroke={RULE} />
-                {i === 0 && (
-                  <text x={M.l - 8} y={y(v) + 4} textAnchor="end" fontSize={11} fill={SOFT} className="tabular-nums">
+                <line x1={bx.l} x2={bx.r} y1={y(v)} y2={y(v)} stroke={RULE} />
+                {(phone || i === 0) && (
+                  <text x={bx.l - 6} y={y(v) + 4} textAnchor="end" fontSize={fs} fill={SOFT} className="tabular-nums">
                     {v}
                   </text>
                 )}
               </g>
             ))}
             {WINDOWS.map((w) => (
-              <text key={w} x={x(w)} y={H - M.b + 16} textAnchor="middle" fontSize={10.5} fill={SOFT} className="tabular-nums">
+              <text key={w} x={x(w)} y={bx.b + 16} textAnchor="middle" fontSize={fs} fill={SOFT} className="tabular-nums">
                 {w}k
               </text>
             ))}
+            {strip && (phone || i === 0) && (
+              <text x={bx.l} y={bx.b + 38} fontSize={fs} fill={SOFT}>
+                stopped, no grade
+              </text>
+            )}
             {chips.map((c) => {
+              const dx = dodge(c.id, phone);
               const mine = cells.filter((cell) => cell.phone === c.id && complete(cell) && frac(cell[k])).sort((a, b) => win(a.window) - win(b.window));
               return (
                 <g key={c.id}>
@@ -301,9 +370,9 @@ function GradesChart({ model, pt }: ChartProps) {
                     return (
                       <line
                         key={b.window}
-                        x1={x(win(a.window))}
+                        x1={x(win(a.window)) + dx}
                         y1={y(frac(a[k])![0])}
-                        x2={x(win(b.window))}
+                        x2={x(win(b.window)) + dx}
                         y2={y(frac(b[k])![0])}
                         stroke={c.color}
                         strokeWidth={1.4}
@@ -315,9 +384,9 @@ function GradesChart({ model, pt }: ChartProps) {
                     <Mark
                       key={cell.window}
                       shape={c.shape}
-                      x={x(win(cell.window))}
+                      x={x(win(cell.window)) + dx}
                       y={y(frac(cell[k])![0])}
-                      r={5}
+                      r={phone ? 4.5 : 5}
                       fill={c.color}
                       stroke={PANEL}
                       strokeWidth={1.2}
@@ -330,9 +399,9 @@ function GradesChart({ model, pt }: ChartProps) {
                       <Mark
                         key={`${cell.window} repeat`}
                         shape={c.shape}
-                        x={x(win(cell.window))}
+                        x={x(win(cell.window)) + dx}
                         y={y(frac(cell[k])![0])}
-                        r={7}
+                        r={phone ? 6.5 : 7}
                         fill="none"
                         stroke={c.color}
                         strokeWidth={2}
@@ -340,6 +409,7 @@ function GradesChart({ model, pt }: ChartProps) {
                         {...pt(`${SHORT[model]} at ${cell.window} on the ${c.name}, second run of the same file\n${label} ${cell[k]} passed`)}
                       />
                     ))}
+                  {/* A run that ended early has no grade, so its × sits in a strip under the axis, not on the zero line. */}
                   {cells
                     .filter((cell) => cell.phone === c.id && !complete(cell))
                     .map((cell) => {
@@ -347,51 +417,38 @@ function GradesChart({ model, pt }: ChartProps) {
                       return (
                         <Cross
                           key={`${cell.window} incomplete`}
-                          x={x(win(cell.window))}
-                          y={y(0)}
+                          x={x(win(cell.window)) + dx * 2}
+                          y={bx.b + 34}
                           color={c.color}
-                          {...pt(
-                            `${SHORT[model]} at ${cell.window} on the ${c.name}\nIncomplete: the process ended after ${n ? n[1] : "?"} of 90 prompts\nResident after load ${cell.rss_load} MB`,
-                          )}
+                          {...pt(`${SHORT[model]} at ${cell.window} on the ${c.name}\nStopped: the process ended after ${n ? n[1] : "?"} of 90 prompts\nResident after load ${cell.rss_load} MB`)}
                         />
                       );
                     })}
                 </g>
               );
             })}
+            {/* BFCL kept its own 384-token cap, which its calls reached at most once in 30 per cell, so the rerun left it out. */}
+            {model.includes("cap") &&
+              k === "bfcl" &&
+              ["BFCL was not rerun:", "its calls rarely reached", "their 384-token cap"].map((l, j) => (
+                <text key={l} x={bx.l + 4} y={(bx.t + bx.b) / 2 - 10 + 15 * j} fontSize={fs + 0.5} fill={SOFT}>
+                  {l}
+                </text>
+              ))}
           </g>
         );
       })}
-      {/* BFCL kept its own 384-token cap, which its calls reached at most once in 30 per cell, so the rerun left it out. */}
-      {model.includes("cap") &&
-        ["BFCL was not rerun:", "its calls rarely reached", "their 384-token cap"].map((l, j) => (
-          <text key={l} x={M.l + 2 * (cw + gap)} y={(M.t + H - M.b) / 2 + 15 * j} fontSize={11.5} fill={SOFT}>
-            {l}
-          </text>
-        ))}
-      {cells.some((c) => !complete(c)) && (
-        <text x={W - M.r} y={H - M.b + 32} textAnchor="end" fontSize={11} fill={SOFT}>
-          × the run ended before the set did: no grade
-        </text>
-      )}
     </svg>
   );
 }
 
 // ---------- identity ----------
-type Identity = { raw: number[]; calls: number[]; content: number[] };
-const parseIdentity = (s: string): Identity | null => {
-  const m = /raw (\d+)\/(\d+), calls (\d+)\/(\d+), content (\d+)\/(\d+)/.exec(s);
-  return m ? { raw: [+m[1], +m[2]], calls: [+m[3], +m[4]], content: [+m[5], +m[6]] } : null;
-};
-
-function IdentChart({ model, pt }: ChartProps) {
-  const W = 640;
-  const H = 392;
-  const M = { l: 40, r: 12, t: 30, b: 56 };
-  const gap = 26;
-  const cw = (W - M.l - M.r - 2 * gap) / 3;
-  const y = (v: number) => H - M.b - v * (H - M.t - M.b);
+function IdentChart({ model, pt, phone }: ChartProps) {
+  const W = phone ? 330 : 640;
+  const fs = phone ? 10.5 : 11;
+  const under = 34;
+  const boxes = panels(phone, W, phone ? 38 : 40, 12, 30, phone ? 110 : 306, under);
+  const H = boxes[2].b + under + 18;
   const wins = winsOf(model);
   const largest = wins[wins.length - 1];
   const others = wins.slice(0, -1);
@@ -403,38 +460,33 @@ function IdentChart({ model, pt }: ChartProps) {
     ["content", "Shown text"],
   ] as const;
   return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      role="group"
-      aria-label={`${SHORT[model]}: share of replies identical to the largest window, per phone and window`}
-      className="mx-auto w-full min-w-[34rem] max-w-3xl"
-    >
+    <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${SHORT[model]}: share of replies identical to the largest window, per phone and window`} className="mx-auto w-full max-w-3xl">
       {kinds.map(([k, label], i) => {
-        const l = M.l + i * (cw + gap);
-        const r = l + cw;
-        const xs = others.map((w, j) => (others.length > 1 ? l + 10 + (j * (cw - 20)) / (others.length - 1) : (l + r) / 2));
+        const bx = boxes[i];
+        const y = (v: number) => bx.b - v * (bx.b - bx.t);
+        const xs = others.map((w, j) => (others.length > 1 ? bx.l + 10 + (j * (bx.r - bx.l - 20)) / (others.length - 1) : (bx.l + bx.r) / 2));
         return (
           <g key={k}>
-            <text x={l} y={M.t - 12} fontSize={12} fontWeight={600} fill={INK}>
+            <text x={bx.l} y={bx.t - 12} fontSize={12} fontWeight={600} fill={INK}>
               {label}
             </text>
             {[0, 0.25, 0.5, 0.75, 1].map((v) => (
               <g key={v}>
-                <line x1={l} x2={r} y1={y(v)} y2={y(v)} stroke={RULE} />
-                {i === 0 && (
-                  <text x={M.l - 8} y={y(v) + 4} textAnchor="end" fontSize={11} fill={SOFT} className="tabular-nums">
+                <line x1={bx.l} x2={bx.r} y1={y(v)} y2={y(v)} stroke={RULE} />
+                {(phone ? v % 0.5 === 0 : i === 0) && (
+                  <text x={bx.l - 6} y={y(v) + 4} textAnchor="end" fontSize={fs} fill={SOFT} className="tabular-nums">
                     {Math.round(v * 100)}%
                   </text>
                 )}
               </g>
             ))}
             {others.map((w, j) => (
-              <text key={w} x={xs[j]} y={H - M.b + 22} textAnchor="middle" fontSize={10.5} fill={SOFT} className="tabular-nums">
+              <text key={w} x={xs[j]} y={bx.b + 20} textAnchor="middle" fontSize={fs} fill={SOFT} className="tabular-nums">
                 {w}k
               </text>
             ))}
-            {i === 1 && (
-              <text x={(l + r) / 2} y={H - 4} textAnchor="middle" fontSize={11.5} fill={SOFT}>
+            {(phone ? i === 2 : i === 1) && (
+              <text x={(bx.l + bx.r) / 2} y={H - 4} textAnchor="middle" fontSize={fs + 0.5} fill={SOFT}>
                 Window compared with the {largest}k export
               </text>
             )}
@@ -446,8 +498,8 @@ function IdentChart({ model, pt }: ChartProps) {
               return (
                 <line
                   key={`${c.window} ${c.phone}`}
-                  x1={l}
-                  x2={r}
+                  x1={bx.l}
+                  x2={bx.r}
                   y1={y(v)}
                   y2={y(v)}
                   stroke={ch ? ch.color : SOFT}
@@ -474,7 +526,7 @@ function IdentChart({ model, pt }: ChartProps) {
                       return (
                         <Cross
                           key={j}
-                          x={xs[j] + (chips.indexOf(ch) - 1.5) * 9}
+                          x={xs[j] + dodge(ch.id, phone) * 2.5}
                           y={y(v)}
                           color={ch.color}
                           {...pt(`${t}\nOnly ${p[k][1]} prompts were completed by both runs: not a full comparison`)}
@@ -482,9 +534,9 @@ function IdentChart({ model, pt }: ChartProps) {
                       );
                     }
                     return rep ? (
-                      <Mark key={j} shape={ch.shape} x={xs[j]} y={y(v)} r={7} fill="none" stroke={ch.color} strokeWidth={2} pointerEvents="all" {...pt(t)} />
+                      <Mark key={j} shape={ch.shape} x={xs[j]} y={y(v)} r={phone ? 6.5 : 7} fill="none" stroke={ch.color} strokeWidth={2} pointerEvents="all" {...pt(t)} />
                     ) : (
-                      <Mark key={j} shape={ch.shape} x={xs[j]} y={y(v)} r={5} fill={ch.color} stroke={PANEL} strokeWidth={1.2} {...pt(t)} />
+                      <Mark key={j} shape={ch.shape} x={xs[j]} y={y(v)} r={phone ? 4.5 : 5} fill={ch.color} stroke={PANEL} strokeWidth={1.2} {...pt(t)} />
                     );
                   })}
                 </g>
@@ -508,6 +560,13 @@ const Disc = () => (
     <circle cx={6} cy={6} r={4.5} fill={INK} />
   </svg>
 );
+const Dots = () => (
+  <svg aria-hidden width={14} height={12} viewBox="0 0 14 12">
+    {[2, 6, 10].map((x, i) => (
+      <circle key={x} cx={x} cy={i === 1 ? 4 : 8} r={1.8} fill={INK} opacity={0.6} />
+    ))}
+  </svg>
+);
 const Dash = () => (
   <svg aria-hidden width={18} height={4} viewBox="0 0 18 4">
     <line x1={0} x2={18} y1={2} y2={2} stroke={SOFT} strokeWidth={2} strokeDasharray="4 3" />
@@ -518,18 +577,15 @@ const Key = ({ children }: { children: React.ReactNode }) => (
 );
 const Entry = ({ children }: { children: React.ReactNode }) => <span className="inline-flex items-center gap-2">{children}</span>;
 
-const Scroll = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div
-    role="region"
-    aria-label={`${label}, scrolls sideways on small screens`}
-    tabIndex={0}
-    className="mt-4 overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue"
-  >
-    {children}
-  </div>
+// The wide drawing from sm up, the phone drawing below it.
+const Both = ({ draw }: { draw: (phone: boolean) => React.ReactNode }) => (
+  <>
+    <div className="mt-4 hidden sm:block">{draw(false)}</div>
+    <div className="mt-4 sm:hidden">{draw(true)}</div>
+  </>
 );
 
-function Panel({ title, caption, children }: { title: string; caption: string; children: React.ReactNode }) {
+function Panel({ title, caption, children }: { title: string; caption: React.ReactNode; children: React.ReactNode }) {
   return (
     <figure className="min-w-0 rounded-[1.5rem] bg-bench p-5 sm:p-6">
       <h3 className="display text-xl">{title}</h3>
@@ -538,6 +594,18 @@ function Panel({ title, caption, children }: { title: string; caption: string; c
     </figure>
   );
 }
+
+// "2k, 4k and 32k", or "all five windows".
+const listWins = (ws: number[]) =>
+  ws.length === WINDOWS.length ? "all five windows" : ws.length === 1 ? `${ws[0]}k` : `${ws.slice(0, -1).map((w) => `${w}k`).join(", ")} and ${ws[ws.length - 1]}k`;
+
+// Qwen3 1.7B at 32k right after load: the three 12 GB phones against the 16 GB Pixel (Tensor G5).
+const qwen32 = windowCells.filter((c) => c.model === "Qwen3-1.7B-8da4w" && c.window === "32k" && !c.phone.endsWith(" repeat"));
+const pixel = parseInt(qwen32.find((c) => c.phone === "Tensor G5")!.rss_load, 10);
+const twelve = qwen32.filter((c) => c.phone !== "Tensor G5").map((c) => parseInt(c.rss_load, 10));
+// Its record of the conversation alone, at 224 KB a token over 32,768 tokens: exactly 7 GiB, said as about 7 GB.
+const qwenKvGb = Math.round((qwenKvKbPerToken * 32768) / 1024 / 1024);
+const qwenFile = parseInt(qwen32[0].file, 10);
 
 export default function WindowFigures() {
   const [model, setModel] = useState(MODELS[0]);
@@ -565,17 +633,23 @@ export default function WindowFigures() {
     };
   };
 
+  const base = baseOf(model);
   const hasRep = cellsOf(model).some((c) => c.phone.endsWith(" repeat"));
+  const ranOn = (cloud: boolean) =>
+    [...new Set(cellsOf(model).filter((c) => c.phone.startsWith("D9500s") !== cloud).map((c) => win(c.window)))].sort((a, b) => a - b);
+  const memCap = `Memory each test process held right after the export loaded. Lines: the Dimensity 9500s during the speed probe in the next chart, the picked model drawn solid and joined only where neighbouring windows were both measured. Marks: the picked model's graded runs on the other phones. Qwen3 at 32k reserves about ${qwenKvGb} GB for its record of the conversation alone: the 16 GB Pixel held ${gb(pixel)} GB, that cache plus the ${gb(qwenFile)} GB file, while the three 12 GB phones read ${gb(Math.min(...twelve))} to ${gb(Math.max(...twelve))} GB, so part of that reservation was not held in memory there.`;
+  const speedCap =
+    "Each window's speed reading the prompt (prefill) and writing the reply one token at a time (decode), divided by the same turn on the model's smallest window in the same pass: six paired turns per file, on the Dimensity 9500s. Large marks are the medians, small dots the six turns." +
+    (base.startsWith("LFM2.5-1.2B") ? " The dots near 1.20 at every window come from two slow turns of the 2k file, which every window is divided by." : "");
+  const dWins = listWins(ranOn(false));
+  const cloudWins = listWins(ranOn(true));
   const gradesCap =
-    "Prompts passed out of 30 per set: GSM8K maths, IFEval instruction following, BFCL function calling. Lines join only neighbouring windows that were both measured; the cloud phones ran only the smallest and largest, so an effect at 8k or 16k there is not ruled out. " +
-    (hasRep
-      ? "Hollow markers are a second run of the same file: how far a grade moved between two identical runs."
-      : "No same-file repeat was run for this condition.");
+    `Prompts passed out of 30 per set. ${dWins === cloudWins ? `Every phone ran ${dWins}` : `The Dimensity 9500s ran ${dWins}; the cloud phones ran ${cloudWins}`}. Lines join only neighbouring windows that were both measured, so an effect between two measured windows is not ruled out.` +
+    (hasRep ? "" : " No same-file repeat was run for this condition.");
   const identCap =
-    "How many replies came back exactly the same as the largest window's: every token generated, the function calls the app would run (BFCL prompts only), and the text a user would see. " +
-    (hasRep
-      ? "Dashed lines are the same file run twice on the phone of that colour: how much agreement to expect anyway."
-      : "No same-file repeat was run for this condition.");
+    "How many replies came back exactly the same as the largest window's: every token generated, the function calls the OpenWeights app would run (BFCL prompts only), and the text a user would see. " +
+    (hasRep ? "Dashed lines are the same file run twice on the phone of that colour. " : "") +
+    "No maths reply ever matched another run token for token, between windows or between repeats, so most matches are function calls.";
   const identRows = windowIdent.filter((r) => r.model === model);
   const early = identRows.some((rw) =>
     rw.values.some((v) => {
@@ -584,11 +658,11 @@ export default function WindowFigures() {
     }),
   );
   const identFoot = model.includes("cap")
-    ? "No BFCL in the 2048-cap rerun; long reasoning replies never match token for token"
+    ? "No instruction reply matched either."
     : model.includes("2.6B")
-      ? "Long reasoning replies, cut short by the cap, rarely match token for token"
+      ? "Every Shown text match here is a function call with no text to show; the reasoning before each answer never matched token for token."
       : early
-        ? "× a run that ended early: only the 6 to 12 prompts both runs completed are compared"
+        ? "× a run that ended early: only the 6 to 12 prompts both runs completed are compared."
         : "";
 
   return (
@@ -614,21 +688,18 @@ export default function WindowFigures() {
         ))}
       </div>
       <div className="mt-8 grid items-start gap-6">
-        <Panel
-          title="Memory after load"
-          caption="Memory the test process held right after each export loaded, on the Dimensity 9500s in the speed probe. The picked model is drawn solid."
-        >
-          <Scroll label="Memory after load">
-            <MemoryChart model={model} pt={pt} />
-          </Scroll>
+        <Panel title="Memory after load" caption={memCap}>
+          <Both draw={(phone) => <MemoryChart model={model} pt={pt} phone={phone} />} />
+          <Key>
+            {chips
+              .filter((c) => c.id !== "D9500s")
+              .map((c) => (
+                <ChipKey key={c.id} id={c.id} />
+              ))}
+          </Key>
         </Panel>
-        <Panel
-          title="Speed, paired probe"
-          caption="Each window's speed reading the prompt (prefill) and writing the reply one token at a time (decode), as a ratio of the model's smallest window: one 929-token prompt, turn against turn, six pairs per file, on the Dimensity 9500s. Dot is the median, bar the range."
-        >
-          <Scroll label="Speed, paired probe">
-            <SpeedChart model={model} pt={pt} />
-          </Scroll>
+        <Panel title="Speed, paired probe" caption={speedCap}>
+          <Both draw={(phone) => <SpeedChart model={model} pt={pt} phone={phone} />} />
           <Key>
             <Entry>
               <Disc />
@@ -638,13 +709,15 @@ export default function WindowFigures() {
               <Ring />
               Decode
             </Entry>
+            <Entry>
+              <Dots />
+              Six paired turns
+            </Entry>
             <Entry>1.00 means no difference</Entry>
           </Key>
         </Panel>
         <Panel title="Grades by window" caption={gradesCap}>
-          <Scroll label="Grades by window">
-            <GradesChart model={model} pt={pt} />
-          </Scroll>
+          <Both draw={(phone) => <GradesChart model={model} pt={pt} phone={phone} />} />
           <Key>
             {chips.map((c) => (
               <ChipKey key={c.id} id={c.id} />
@@ -658,9 +731,7 @@ export default function WindowFigures() {
           </Key>
         </Panel>
         <Panel title="Identical replies" caption={identCap}>
-          <Scroll label="Identical replies">
-            <IdentChart model={model} pt={pt} />
-          </Scroll>
+          <Both draw={(phone) => <IdentChart model={model} pt={pt} phone={phone} />} />
           {identFoot && <p className="mt-2 text-xs leading-5 text-ink-soft">{identFoot}</p>}
           <Key>
             {chips.map((c) => (

@@ -17,6 +17,27 @@ export const kvLinks = {
 
 export const MODELS = ["Llama 3.2 1B", "LFM2.5 1.2B", "Qwen3 1.7B", "Gemma 3 1B"] as const;
 export const DEPTHS = [1900, 7900, 32500] as const;
+export const WINDOWS = ["2k", "8k", "32k"] as const;
+
+// Llama 3.2 1B's shape (its config.json): 16 layers, each keeping 8 key-value heads of 64 numbers, shared by 32
+// attention heads. The explainer works the cache out from it, and the GPU figures size the attention buffers with it.
+export const llama = { layers: 16, kvHeads: 8, dim: 64, heads: 32 } as const;
+// Numbers the cache keeps per token: a key and a value for every layer and key-value head.
+export const perToken = 2 * llama.layers * llama.kvHeads * llama.dim;
+// Bytes per token in each cache. The 8-bit cache keeps one byte per number plus a 32-bit scale and an 8-bit zero point
+// for each token, head and layer, keys and values alike (ExecuTorch v1.5.1,
+// examples/models/llama/source_transformation/custom_kv_cache.py).
+export const cacheBytes = {
+  "32-bit": perToken * 4,
+  "16-bit": perToken * 2,
+  "8-bit": perToken + 2 * llama.layers * llama.kvHeads * (4 + 1),
+} as const;
+// The 8-bit cache's scales and offsets as a share of its bytes, and the whole 8-bit cache as a share of the 32-bit one.
+export const int8Extra = (cacheBytes["8-bit"] - perToken) / perToken;
+export const int8Share = cacheBytes["8-bit"] / cacheBytes["32-bit"];
+// What Llama's GPU attention asks for while reading a prompt, in bytes: two 32-bit buffers of attention heads × prompt
+// chunk × window (ExecuTorch v1.5.1 backends/vulkan/runtime/graph/ops/impl/SDPA.cpp).
+export const attnBuffers = (chunk: number, window: number) => 2 * llama.heads * chunk * window * 4;
 
 // "1.9k tokens in", from a checkpoint's depth.
 export const depthLabel = (d: number) => `${(Math.floor(d / 100) / 10).toString()}k`;
@@ -64,6 +85,25 @@ export const cpuQuality = MODELS.flatMap((model) =>
   DEPTHS.map((d) => kv.cpu.quality.find((q) => q.model === model && q.depth === d && q.window === (d === 32500 ? "32k" : "8k"))!),
 );
 export const cpuChangeSpan = span(cpuQuality.map((q) => q.change));
+// How far both files of each pair sit from the original model (KL), across those checkpoints.
+export const cpuKlSpan = span(cpuQuality.flatMap((q) => [q.klA, q.klB]));
+
+// Peak memory the 8-bit cache saved with each model's 2k file, in GB.
+export const saved2kSpan = span(cpuMemory("2k").map((m) => gb(m.peakA) - gb(m.peakB)));
+// How much a model's 32-bit file grows after load from a 2k to a 32k window, in GB: the part of the cache that grows
+// with the window.
+export const windowGrowth = (model: string) => {
+  const at = (w: string) => kv.cpu.memory.find((m) => m.model === model && m.window === w)!.afterA;
+  return gb(at("32k")) - gb(at("2k"));
+};
+
+// Recall by file. Each file is asked about the facts hidden before the deepest point it reaches: the 2k file at 1.9k,
+// the 8k at 7.9k, the 32k at 32.5k. First phone, except LFM2.5, whose answers come from the second phone with a fresh
+// model, for its 2k and 8k files only (rewinding its cache on the first phone does not restore its state).
+export const cpuRecall = MODELS.map((model) => ({
+  model,
+  cells: WINDOWS.map((w) => (model === "LFM2.5 1.2B" ? kv.rerun.needles : kv.cpu.needles).find((n) => n.model === model && n.window === w) ?? null),
+}));
 
 // How often the two files' likeliest next tokens differ, and their direct divergence (second phone, 8k files).
 export const cpuDirect = MODELS.map((model) => ({

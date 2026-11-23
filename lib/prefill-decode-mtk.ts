@@ -5,7 +5,7 @@
 // the result files and logs beside them, and readings taken from the tablets. Change them there first.
 
 import type { PhoneSpec } from "./prefill-decode";
-import { mtkSource, type MtkCell, type MtkModel } from "./prefill-decode-mtk-data";
+import { mtkSource, sdModels, sdShared, sdTwins, type MtkCell, type MtkModel } from "./prefill-decode-mtk-data";
 
 export {
   mtkHot,
@@ -77,7 +77,7 @@ export const sdSpec: PhoneSpec = {
     { cores: [7], type: "Cortex-X4", ghz: 3.4 },
   ],
   rows: [
-    ["GPU", "Adreno 750, limited to 1.0 GHz"],
+    ["GPU", "Adreno 750, up to 1.0 GHz"],
     ["NPU", "Hexagon v75, through llama.cpp"],
     ["Memory", "10.8 GiB visible to Android"],
     ["Software", "Android 16, shell only (no root)"],
@@ -114,3 +114,39 @@ export const name = (p: { prefill: string; decode: string }) => `${p.prefill} â†
 // out-of-memory kernel panics). Llama 3.2 3B's ran alone with 636 MB left at its lowest; Qwen3 4B's was
 // refused before loading (7,098 MB available, and the 1.7B's use suggests about 10 GB needed).
 export const mtkMemory = { qwen17Gb: 6.4, leftMb: 1463, neededMb: 2232, llama3bLowMb: 636 };
+
+// What the page and the research card both read, so the two never disagree (owner review, 2026-11-22).
+
+// A pairing whose every turn began with a stop token: a chat would have ended there, so its time is not a
+// result. On this run, every pairing in which the tablet's NPU read a Qwen3 prompt (the first-token table).
+export const failed = (m: MtkModel, c: MtkCell) => m.turns > 0 && c.eogFirst === m.turns;
+// The pairings whose output held, fastest first: what "fastest" means everywhere on the page.
+export const rankedValid = (m: MtkModel) => ranked(m).filter((p) => !failed(m, p.cell));
+// One kept timed run per pairing, so gaps under this many percent are ties: run order or the unit can move
+// a total a few percent (the page's own caveat under the fastest table).
+export const TIE_PCT = 3;
+export const gapPct = (a: number, b: number) => 100 * (1 - Math.min(a, b) / Math.max(a, b));
+
+// The comparison, one entry per model both devices ran: t the tablet on the S24's turns, s the S24 on the
+// pairings the tablet ran (pooled rates and heat cover the same work), full the S24's whole run.
+export const duo = sdModels.flatMap((full, i) => {
+  const t = sdTwins[i];
+  const s = sdShared[i];
+  return t && s ? [{ s, t, full }] : [];
+});
+
+// Pairings that began without passing the cooling gate (it ran out after its wait), of those run.
+export const warmOf = (m: MtkModel) => {
+  const cs = m.cells.flat().filter((c): c is MtkCell => c !== null);
+  return { warm: cs.filter((c) => c.gate !== "passed").length, of: cs.length };
+};
+// Over the comparison, the same pairings the heat cards read (t and s).
+const gateSum = (ms: MtkModel[]) => ms.map(warmOf).reduce((a, b) => ({ warm: a.warm + b.warm, of: a.of + b.of }), { warm: 0, of: 0 });
+export const gateTotals = { mtk: gateSum(duo.map((x) => x.t)), sd: gateSum(duo.map((x) => x.s)) };
+
+// A rate ratio as the page prints it: two decimals below 1, one below 10, none above.
+export const ratioText = (r: number) => (r >= 10 ? r.toFixed(0) : r >= 1 ? r.toFixed(1) : r.toFixed(2));
+
+// The share of each device's fastest valid pairing spent reading the prompt (the turn's new tokens, the
+// first token and any handoff), one value per model and device.
+export const promptShares = duo.flatMap(({ t, full }) => [t, full].flatMap((m) => (rankedValid(m)[0] ? [100 * (1 - rankedValid(m)[0].cell.decodeShare)] : [])));

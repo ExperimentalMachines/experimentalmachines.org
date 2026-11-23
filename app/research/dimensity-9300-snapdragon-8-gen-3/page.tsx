@@ -9,6 +9,11 @@ import { Aligned, Swatch } from "@/components/research/Compare";
 import Post, { Figure, Findings, More, postMetadata, Row, Rows, Section, Table } from "@/components/research/Post";
 import { PhoneSpecs } from "@/components/research/ThreadFigures";
 import {
+  TIE_PCT,
+  duo,
+  failed,
+  gapPct,
+  gateTotals,
   mtkHot,
   mtkLinks,
   mtkMemory,
@@ -17,12 +22,12 @@ import {
   mtkSessions,
   mtkSpec,
   name,
+  promptShares,
+  rankedValid,
   rateRatio,
-  ranked,
   sdModels,
   sdSpec,
-  sdShared,
-  sdTwins,
+  warmOf,
   type MtkModel,
   type MtkProbe,
 } from "@/lib/prefill-decode-mtk";
@@ -59,11 +64,7 @@ const Bullets = ({ items, small = true }: { items: React.ReactNode[]; small?: bo
 
 // The comparison. For each model both devices ran: t is the tablet's run on the S24's turns, s the S24's
 // run on the pairings the tablet ran (so pooled rates cover the same work), full the S24's whole run.
-const both = sdModels.flatMap((full, i) => {
-  const t = sdTwins[i];
-  const s = sdShared[i];
-  return t && s ? [{ s, t, full }] : [];
-});
+const both = duo;
 const ratioOf = (m: MtkModel, phase: "prefill" | "decode", a: number, b: number) => rateRatio(m[phase], a, b);
 const over = (pick: (x: (typeof both)[number]) => MtkModel, phase: "prefill" | "decode", a: number, b: number) => known(both.map((x) => ratioOf(pick(x), phase, a, b)));
 const sdNpuPre = over((x) => x.s, "prefill", 2, 0);
@@ -73,8 +74,15 @@ const mtkNpuDec = over((x) => x.t, "decode", 2, 0);
 const sdGpuPre = over((x) => x.s, "prefill", 1, 0);
 const mtkGpuPre = over((x) => x.t, "prefill", 1, 0);
 const npuBoth = sdNpuPre.length > 0 && mtkNpuPre.length > 0;
-const noNpuOnMtk = both.filter(({ t }) => rateRatio(t.prefill, 2, 0) === null).map(({ s }) => short(s));
-const fastest = (m: MtkModel) => ranked(m)[0];
+// Fastest among the pairings whose output held: a pairing whose every reply began with a stop token is left
+// out (lib/prefill-decode-mtk.ts, failed).
+const fastest = (m: MtkModel) => rankedValid(m)[0];
+const failedCount = (m: MtkModel) => m.cells.flat().filter((c) => c !== null && failed(m, c)).length;
+// Other valid pairings within the tie margin of the fastest: one kept run cannot tell them apart.
+const nearFastest = (m: MtkModel) => {
+  const [top, ...rest] = rankedValid(m);
+  return top ? rest.filter((p) => gapPct(p.cell.seconds, top.cell.seconds) < TIE_PCT) : [];
+};
 // Each holds only for a non-empty list, so a headline never rests on no models.
 const below = (xs: number[]) => xs.length > 0 && xs.every((x) => x < 1);
 const close = (xs: number[]) => xs.length > 0 && xs.every((x) => x > 0.8 && x < 1.25);
@@ -89,14 +97,40 @@ const commonest = (xs: string[]) => {
 };
 const [sdPick, sdPickN] = commonest(pickOf("sd"));
 const [mtkPick, mtkPickN] = commonest(pickOf("mtk"));
-// Per model: which device's fastest pairing finished the same turns first, and by how much less time.
+// Per model: which device's fastest pairing finished the same turns first, and by how much less time. A gap
+// under the tie margin is a tie: one kept run per pairing.
 const leads = both.map(({ full, t }) => {
   const a = fastest(t).cell.seconds;
   const b = fastest(full).cell.seconds;
-  return { model: short(full), mtk: a < b, sd: b < a, pct: 100 * (1 - Math.min(a, b) / Math.max(a, b)) };
+  const pct = gapPct(a, b);
+  return { model: short(full), mtk: a < b && pct >= TIE_PCT, sd: b < a && pct >= TIE_PCT, pct };
 });
 const mtkWins = leads.filter((x) => x.mtk);
 const sdWins = leads.filter((x) => x.sd);
+const ties = leads.filter((x) => !x.mtk && !x.sd);
+// Models where the tablet started most of its pairings warm and the S24 most of its own cool: the reverse
+// of the usual heat, so the one place the comparison is not tilted toward the tablet by heat.
+const mostlyWarm = (m: MtkModel) => 2 * warmOf(m).warm > warmOf(m).of;
+const reversed = both.flatMap(({ full, t }, i) => (mostlyWarm(t) && !mostlyWarm(full) ? [leads[i]] : []));
+// On the tablet: CPU only against NPU prefill with CPU decode, where both ran and both held.
+const npuCpuGaps = both.flatMap(({ t }) => {
+  const cpu = t.cells[0][0];
+  const npu = t.cells[2][0];
+  return cpu && npu && !failed(t, cpu) && !failed(t, npu) ? [gapPct(cpu.seconds, npu.seconds)] : [];
+});
+const npuCpuNotRun = both.filter(({ t }) => t.cells[2][0] === null).length;
+// The tablet's NPU exports whose every NPU-prefilled reply began with a stop token, by model name (the two
+// Qwen3 1.7B rows share one export), with the S24's first-token agreement on the same turns.
+const brokenNpu = [
+  ...new Map(
+    both
+      .filter(({ t }) => {
+        const npu = t.cells[2].filter((c) => c !== null);
+        return npu.length > 0 && npu.every((c) => failed(t, c!));
+      })
+      .map(({ t, s }) => [t.name, { t, s }]),
+  ).values(),
+];
 // Where each device's fastest pairing spent its time. The reply is the decoding after the first token;
 // the prompt is the rest of each turn: reading the new tokens, the first token and any handoff.
 const split = (m: MtkModel) => {
@@ -110,13 +144,10 @@ const promptShare = (d: "mtk" | "sd") => splits.map((x) => 100 - x[d].share);
 const perTurn = (k: "newTokens" | "replyTokens") => both.flatMap(({ full, t }) => [t[k] / t.turns, full[k] / full.turns]);
 const turnNew = both.length > 0 ? range(perTurn("newTokens"), 0) : "";
 const turnReply = both.length > 0 ? range(perTurn("replyTokens"), 0) : "";
-// A fastest pairing whose every reply began with an end-of-generation token (a chat would have stopped).
-const forced = both.flatMap(({ full, t }) => [
-  ...(fastest(t).cell.eogFirst === t.turns ? [{ m: t, d: "mtk" as const }] : []),
-  ...(fastest(full).cell.eogFirst === full.turns ? [{ m: full, d: "sd" as const }] : []),
-]);
-// "Kept up": at least 0.9 of its CPU's prefill rate on every model; "did not": a fifth or less.
-const gpuApart = sdGpuPre.length > 0 && mtkGpuPre.length > 0 && Math.min(...sdGpuPre) >= 0.9 && Math.max(...mtkGpuPre) <= 0.2;
+// Pairings left out of "fastest" because their output failed, on either device.
+const anyFailed = both.some(({ full, t }) => failedCount(t) + failedCount(full) > 0);
+// The GPU figures appear in the prefill finding only when both devices have them.
+const gpuHidden = sdGpuPre.length === 0 || mtkGpuPre.length === 0;
 
 // The NPU or the GPU (k) against the CPU at one phase, one row per model and one column per device: the
 // processor's rate over the CPU's, with a short bar on a log scale (2x either way is the same length),
@@ -137,12 +168,24 @@ function RatioCell({ r }: { r: number }) {
     </span>
   );
 }
+// What ran each processor on each device: the ratios compare these runtimes and files, not only the chips.
+const STACK: Record<1 | 2, Record<"mtk" | "sd", string>> = {
+  2: { mtk: "MediaTek LlamaRuntime, its own export", sd: "llama.cpp Hexagon, the GGUF" },
+  1: { mtk: "llama.cpp Vulkan, the GGUF", sd: "llama.cpp OpenCL, the GGUF" },
+};
+// The tablet's NPU export stores 8-bit weights up to 1.2B and 4-bit above (npuExport: A16W8 or A16W4).
+const exportBits = (m: MtkModel) => (/W8$/.test(m.npuExport) ? "8-bit" : /W4$/.test(m.npuExport) ? "4-bit" : "");
 function RatioTable({ k, phase }: { k: 1 | 2; phase: "prefill" | "decode" }) {
   const proc = k === 2 ? "NPU" : "GPU";
   const cell = (m: MtkModel, d: "mtk" | "sd") => {
     const r = ratioOf(m, phase, k, 0);
     if (r === null) return <span className="text-xs text-ink-soft">{d === "sd" ? "not compared" : m.fits === 4 ? "refused by memory guard" : "did not run"}</span>;
-    return <RatioCell r={r} />;
+    return (
+      <span className="inline-flex flex-col items-end">
+        <RatioCell r={r} />
+        {k === 2 && d === "mtk" && exportBits(m) && <span className="text-xs text-ink-soft">{exportBits(m)} export</span>}
+      </span>
+    );
   };
   return (
     <div>
@@ -151,8 +194,14 @@ function RatioTable({ k, phase }: { k: 1 | 2; phase: "prefill" | "decode" }) {
           <thead>
             <tr className="align-bottom">
               <th className={th}>Model</th>
-              <th className={thNum}>{MTK}</th>
-              <th className={`${thNum} pr-0`}>{SD}</th>
+              <th className={thNum}>
+                {MTK}
+                <span className="block font-normal">{STACK[k].mtk}</span>
+              </th>
+              <th className={`${thNum} pr-0`}>
+                {SD}
+                <span className="block font-normal">{STACK[k].sd}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -191,9 +240,10 @@ function RatesTable({ phase }: { phase: "prefill" | "decode" }) {
             <th rowSpan={2} className={`${th} align-bottom`}>
               Model
             </th>
-            {[MTK, SD].map((d) => (
+            {(["mtk", "sd"] as const).map((d) => (
               <th key={d} colSpan={3} scope="colgroup" className="pb-1 pl-6 text-left text-xs font-medium">
-                {d}
+                {DEVICE[d]}
+                <span className="block font-normal text-ink-soft">{d === "mtk" ? "CPU, GPU: llama.cpp; NPU: LlamaRuntime export" : "all three: llama.cpp, one GGUF"}</span>
               </th>
             ))}
           </tr>
@@ -236,16 +286,6 @@ const severeShare = (m: MtkModel) => {
   const all = Object.values(c).reduce((a, b) => a + b, 0);
   return (100 * Object.entries(c).reduce((a, [k, n]) => a + (Number(k) >= 3 ? n : 0), 0)) / Math.max(1, all);
 };
-const gateOut = (pick: (x: (typeof both)[number]) => MtkModel) => {
-  const cs = both.flatMap((x) =>
-    pick(x)
-      .cells.flat()
-      .filter((c) => c !== null),
-  );
-  return { out: cs.filter((c) => c!.gate !== "passed").length, of: cs.length };
-};
-const sdGate = gateOut((x) => x.s);
-const mtkGate = gateOut((x) => x.t);
 const slowSum = (pick: (x: (typeof both)[number]) => MtkModel) => both.reduce((a, x) => a + heatOf(pick(x)).slowSteps, 0);
 const allOnlineInMatrix = both.every(({ s, t }) => heatOf(s).allOnline && heatOf(t).allOnline);
 
@@ -283,7 +323,6 @@ const softOnly =
   );
 const fell = sdLoss.length > 0 && mtkLoss.length > 0 && [...sdLoss, ...mtkLoss].every((x) => x > 0);
 const noStall = probes.length > 0 && probes.every((u) => Object.values(u.probes).every((p) => p.slowSteps === 0));
-const longestHeat = Math.round(Math.max(...known(probes.map((u) => u.heatMinutes))));
 // A device whose shown runs split by unit: some units never reached critical, others did. The Firebase lab
 // hands out whichever unit is free, so a calm unit's long run must not read as the chip's behaviour.
 const unitSplit = (["mtk", "sd"] as const).flatMap((d) => {
@@ -383,18 +422,32 @@ const probeLegend: Record<ProbeView, string[]> = {
   step: ["The longest single decode step in the three turns."],
 };
 
-// Under each fastest pairing: how much longer CPU only took on that device, the study's baseline.
-function CpuOnly({ m }: { m: MtkModel }) {
+// Under each fastest pairing: how much longer CPU only took on that device (the study's baseline), any
+// pairing within the tie margin, how many pairings started warm, and any left out because their output failed.
+function DeviceNotes({ m }: { m: MtkModel }) {
   const r = fastest(m);
   const cpu = m.cells[0][0];
-  if (r.prefill === "CPU" && r.decode === "CPU") return null;
-  return <span className="block text-xs text-ink-soft">{cpu ? `CPU only: ${slower(cpu.seconds, r.cell.seconds)}` : "CPU only: not run"}</span>;
+  const near = nearFastest(m);
+  const w = warmOf(m);
+  const f = failedCount(m);
+  return (
+    <>
+      {!(r.prefill === "CPU" && r.decode === "CPU") && <span className="block text-xs text-ink-soft">{cpu ? `CPU only: ${slower(cpu.seconds, r.cell.seconds)}` : "CPU only: not run"}</span>}
+      {near.length > 0 && <span className="block text-xs text-ink-soft">Tied within {TIE_PCT}%: {near.map(name).join(", ")}</span>}
+      <span className="block text-xs text-ink-soft">
+        Started warm: {w.warm} of {w.of}
+      </span>
+      {f > 0 && (
+        <span className="block text-xs font-medium text-[#d9480f]">
+          Output failed: {f} {f === 1 ? "pairing" : "pairings"}, left out
+        </span>
+      )}
+    </>
+  );
 }
 
-// Marks a fastest pairing whose every reply began with a stop token.
-function StopMark({ m }: { m: MtkModel }) {
-  return fastest(m).cell.eogFirst === m.turns ? <span className="block text-xs font-medium text-[#d9480f]">Stop token first</span> : null;
-}
+// Who finished a model's turns first, or a tie inside the margin.
+const finish = (l: (typeof leads)[number]) => (l.mtk ? `${MTK}, ${pct(l.pct)} less time` : l.sd ? `${SD}, ${pct(l.pct)} less time` : `tie (${pct(l.pct)} apart)`);
 
 // The fastest table as one card per model below md, so a phone shows both devices without scrolling.
 function FastestCards() {
@@ -416,15 +469,16 @@ function FastestCards() {
               ).map(([d, m]) => (
                 <div key={d}>
                   <dt className="text-xs text-ink-soft">{DEVICE[d]}</dt>
-                  <dd className={(d === "mtk" ? l.mtk : l.sd) ? "font-medium text-blue-deep" : ""}>
-                    {name(fastest(m))} · {grouped(fastest(m).cell.seconds)} s
-                    <CpuOnly m={m} />
-                    <StopMark m={m} />
+                  <dd>
+                    <span className={(d === "mtk" ? l.mtk : l.sd) ? "font-medium text-blue-deep" : ""}>
+                      {name(fastest(m))} · {grouped(fastest(m).cell.seconds)} s
+                    </span>
+                    <DeviceNotes m={m} />
                   </dd>
                 </div>
               ))}
             </dl>
-            <p className="mt-2 text-xs text-ink-soft">Finished first: {l.mtk ? `${MTK}, ${pct(l.pct)} less time` : l.sd ? `${SD}, ${pct(l.pct)} less time` : "tie"}</p>
+            <p className="mt-2 text-xs text-ink-soft">Finished first: {finish(l)}</p>
           </li>
         );
       })}
@@ -541,62 +595,113 @@ function SplitFigure() {
 }
 
 // The first-token check, one row per model, both devices side by side.
+// One device's three counts for a model, or why there are none.
+const tokenVals = (m: MtkModel | undefined, d: "mtk" | "sd") => {
+  if (!m?.npuFirstToken) return d === "mtk" && m?.fits === 4 ? "refused by memory guard" : "not run";
+  const npuRow = m.cells[2].filter((c) => c !== null);
+  return [`${m.npuFirstToken.same} of ${m.npuFirstToken.of}`, String(m.npuFirstToken.tokens), `${npuRow.reduce((a, c) => a + c!.eogFirst, 0)} of ${npuRow.length * m.turns}`];
+};
+// Below md: one short table per device, stacked, so a phone shows every column without panning.
+function TokenStack() {
+  const rows = byModel.filter((x) => x.sides.some(({ h }) => h.npuFirstToken));
+  return (
+    <div className="space-y-8 md:hidden">
+      {(["mtk", "sd"] as const).map((d) => (
+        <div key={d}>
+          <p className="text-sm font-medium">{DEVICE[d]}</p>
+          <table className="mt-2 w-full text-sm tabular-nums">
+            <thead>
+              <tr className="align-bottom">
+                <th className={th}>Model</th>
+                <th className={thNum}>Same as CPU only</th>
+                <th className={thNum}>Distinct first tokens</th>
+                <th className={`${thNum} pr-0`}>Stop token first</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((x) => {
+                const v = tokenVals(x.sides.find((y) => y.d === d)?.h, d);
+                return (
+                  <tr key={x.key} className="border-t border-rule">
+                    <th scope="row" className="py-2 pr-3 text-left font-medium">
+                      {short(x.sides[0].m)}
+                    </th>
+                    {typeof v === "string" ? (
+                      <td colSpan={3} className="py-2 text-right text-xs text-ink-soft">
+                        {v}
+                      </td>
+                    ) : (
+                      v.map((s, k) => (
+                        <td key={k} className={`py-2 text-right ${k < 2 ? "pr-3" : ""} ${k === 2 && !s.startsWith("0 ") ? "font-medium text-[#d9480f]" : ""}`}>
+                          {s}
+                        </td>
+                      ))
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function TokenTable() {
   const rows = byModel.filter((x) => x.sides.some(({ h }) => h.npuFirstToken));
   const cols = ["Same as CPU only", "Distinct first tokens", "Stop token first"];
   return (
-    <Scroll label="The first reply token after an NPU prefill">
-      <table className="w-full min-w-[44rem] text-sm tabular-nums">
-        <thead>
-          <tr>
-            <th rowSpan={2} className={`${th} align-bottom`}>
-              Model
-            </th>
-            {(["mtk", "sd"] as const).map((d) => (
-              <th key={d} colSpan={3} scope="colgroup" className="pb-1 pl-6 text-left text-xs font-medium">
-                {DEVICE[d]}
+    <div className="hidden md:block">
+      <Scroll label="The first reply token after an NPU prefill">
+        <table className="w-full min-w-[44rem] text-sm tabular-nums">
+          <thead>
+            <tr>
+              <th rowSpan={2} className={`${th} align-bottom`}>
+                Model
               </th>
-            ))}
-          </tr>
-          <tr className="align-bottom">
-            {(["mtk", "sd"] as const).flatMap((d) =>
-              cols.map((c, j) => (
-                <th key={`${d}${c}`} scope="col" className={`${thNum} ${j === 0 ? "pl-6" : ""}`}>
-                  {c}
+              {(["mtk", "sd"] as const).map((d) => (
+                <th key={d} colSpan={3} scope="colgroup" className="pb-1 pl-6 text-left text-xs font-medium">
+                  {DEVICE[d]}
                 </th>
-              )),
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((x) => (
-            <tr key={x.key} className="border-t border-rule">
-              <th scope="row" className="py-2.5 pr-4 text-left font-medium">
-                <DuoLabel m={x.sides[0].m} />
-              </th>
-              {(["mtk", "sd"] as const).flatMap((d) => {
-                const m = x.sides.find((y) => y.d === d)?.h;
-                if (!m?.npuFirstToken)
-                  return [
-                    <td key={d} colSpan={3} className="py-2.5 pl-6 pr-4 text-left text-xs text-ink-soft">
-                      {d === "mtk" && m?.fits === 4 ? "refused by memory guard" : "not run"}
-                    </td>,
-                  ];
-                const npuRow = m.cells[2].filter((c) => c !== null);
-                const of = npuRow.length * m.turns;
-                return [`${m.npuFirstToken.same} of ${m.npuFirstToken.of}`, String(m.npuFirstToken.tokens), `${npuRow.reduce((a, c) => a + c!.eogFirst, 0)} of ${of}`].map(
-                  (v, k) => (
-                    <td key={`${d}${k}`} className={`py-2.5 pr-4 text-right ${k === 0 ? "pl-6" : ""}`}>
-                      {v}
-                    </td>
-                  ),
-                );
-              })}
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </Scroll>
+            <tr className="align-bottom">
+              {(["mtk", "sd"] as const).flatMap((d) =>
+                cols.map((c, j) => (
+                  <th key={`${d}${c}`} scope="col" className={`${thNum} ${j === 0 ? "pl-6" : ""}`}>
+                    {c}
+                  </th>
+                )),
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((x) => (
+              <tr key={x.key} className="border-t border-rule">
+                <th scope="row" className="py-2.5 pr-4 text-left font-medium">
+                  <DuoLabel m={x.sides[0].m} />
+                </th>
+                {(["mtk", "sd"] as const).flatMap((d) => {
+                  const v = tokenVals(x.sides.find((y) => y.d === d)?.h, d);
+                  if (typeof v === "string")
+                    return [
+                      <td key={d} colSpan={3} className="py-2.5 pl-6 pr-4 text-left text-xs text-ink-soft">
+                        {v}
+                      </td>,
+                    ];
+                  return v.map((s, k) => (
+                    <td key={`${d}${k}`} className={`py-2.5 pr-4 text-right ${k === 0 ? "pl-6" : ""} ${k === 2 && !s.startsWith("0 ") ? "font-medium text-[#d9480f]" : ""}`}>
+                      {s}
+                    </td>
+                  ));
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Scroll>
+    </div>
   );
 }
 
@@ -626,18 +731,48 @@ const views = {
   steps: ["Slow steps", "Longest step", "End token"],
   heat: ["Start", "Gate", "Waited", "Capped, severe"],
 } as const;
-const legendOf: Record<keyof typeof views, React.ReactNode[]> = {
-  handoff: ["Decoding: the share of the pairing's time spent writing the reply.", "Handoff: the time to copy the model's memory of the conversation between processors."],
+// The handoff column is each pairing's total over the model's turns (the build script sums every turn's
+// copies); per turn it is that total over the turns.
+const handoffPerTurnMs = (x: ByModel) =>
+  x.sides.flatMap(({ m }) =>
+    m.cells
+      .flat()
+      .filter((c) => c !== null && c.handoffSeconds > 0)
+      .map((c) => (1000 * c!.handoffSeconds) / m.turns),
+  );
+const legendOf = (x: ByModel): Record<keyof typeof views, React.ReactNode[]> => ({
+  handoff: [
+    "Decoding: the share of the pairing's time spent writing the reply.",
+    `Handoff: the total time, over all ${x.sides[0].m.turns} turns, spent copying the model's memory of the conversation from one processor to the other${
+      handoffPerTurnMs(x).length > 0 ? `: ${range(handoffPerTurnMs(x), 0)} ms a turn` : ""
+    }.`,
+  ],
   steps: [
     `Slow steps: CPU decode steps over half a second; ${slowSum((x) => x.s)} on the ${SD} and ${slowSum((x) => x.t)} on the ${MTK}, all models.`,
     "Longest step: the longest single decode step.",
-    "End token: turns where a stop token appeared, and how many began with one. The bench kept writing either way.",
+    "End token: turns where a stop token appeared, and how many began with one.",
   ],
   heat: [
-    "Start: the median AP temperature as the turns began; AP is the main chip's sensor.",
-    `Gate: whether the cooling gate passed within ${mtkRun.gate.maxS / 60} minutes. Waited: how long it waited.`,
+    "Start: the median AP temperature as the turns began.",
+    "Gate: whether the cooling gate passed. Waited: how long it waited.",
     "Capped, severe: turns that began with a CPU limit below its top, and with heat status 3 or more.",
   ],
+});
+// One pairing's values on one device, or why it has none.
+const pairVals = (m: MtkModel, d: "mtk" | "sd", i: number, j: number, dc: string): Record<string, string> | string => {
+  const c = m.cells[i][j];
+  if (!c) return d === "sd" ? "not run, to match the tablet" : m.fits === 4 ? "refused by memory guard" : "did not fit in memory";
+  return {
+    Decoding: pct(100 * c.decodeShare),
+    Handoff: c.handoffSeconds > 0 ? `${c.handoffSeconds.toFixed(2)} s` : "none",
+    "Slow steps": dc === "CPU" ? String(c.stalls) : "n/a",
+    "Longest step": `${grouped(1000 * c.longestStepS)} ms`,
+    "End token": c.eogFirst > 0 ? `${c.eogTurns}, ${c.eogFirst} first` : String(c.eogTurns),
+    Start: `${c.startApC.toFixed(1)} °C`,
+    Gate: c.gate === "passed" ? "passed" : "ran out",
+    Waited: c.gateWaitS === null ? "unread" : `${c.gateWaitS} s`,
+    "Capped, severe": `${c.cappedTurns}, ${c.hotTurns} of ${m.turns}`,
+  };
 };
 function PairTable({ x, view }: { x: ByModel; view: keyof typeof views }) {
   const cols = views[view];
@@ -648,70 +783,108 @@ function PairTable({ x, view }: { x: ByModel; view: keyof typeof views }) {
         {x.sides.length > 1 ? ", the same on both." : `. Not run on the ${SD}.`}
       </p>
       <p className="mb-3 text-sm text-ink-soft">Units: {x.sides.map(({ d, m }) => `${DEVICE[d]} ${m.unit}`).join("; ")}.</p>
-      <Scroll label={`${x.key}: every pairing`}>
-        {/* As wide as its columns, not the page: stretched to full width, five columns spread so far that
-            each number sat a long way from its pairing (the owner found it too spaced out). */}
-        <table className="w-auto text-sm tabular-nums [&_td]:whitespace-nowrap" style={{ minWidth: `${9 + 6 * cols.length * x.sides.length}rem` }}>
-          <thead>
-            <tr>
-              <th rowSpan={2} className={`${th} align-bottom`}>
-                Pairing
-              </th>
-              {x.sides.map(({ d }) => (
-                <th key={d} colSpan={cols.length} scope="colgroup" className="pb-1 pl-6 text-left text-xs font-medium">
-                  {DEVICE[d]}
+      {/* Below md: one table per device, stacked, so a phone sees each device's columns whole. */}
+      <div className="space-y-6 md:hidden">
+        {x.sides.map(({ d, m }) => (
+          <div key={d}>
+            <p className="text-sm font-medium">{DEVICE[d]}</p>
+            <Scroll label={`${x.key} on the ${DEVICE[d]}: every pairing`}>
+              <table className="w-full text-xs tabular-nums [&_td]:whitespace-nowrap">
+                <thead>
+                  <tr className="align-bottom">
+                    <th className={th}>Pairing</th>
+                    {cols.map((c, k) => (
+                      <th key={c} scope="col" className={`${thNum} ${k === cols.length - 1 ? "pr-0" : "pr-3"}`}>
+                        {c}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {P3.flatMap((pf, i) =>
+                    P3.map((dc, j) => {
+                      const v = pairVals(m, d, i, j, dc);
+                      return (
+                        <tr key={`${pf}${dc}`} className="border-t border-rule">
+                          <th scope="row" className="whitespace-nowrap py-2 pr-3 text-left font-medium">
+                            {pf} → {dc}
+                          </th>
+                          {typeof v === "string" ? (
+                            <td colSpan={cols.length} className="py-2 text-right text-ink-soft">
+                              {v}
+                            </td>
+                          ) : (
+                            cols.map((col, k) => (
+                              <td key={col} className={`py-2 text-right ${k === cols.length - 1 ? "" : "pr-3"}`}>
+                                {v[col]}
+                              </td>
+                            ))
+                          )}
+                        </tr>
+                      );
+                    }),
+                  )}
+                </tbody>
+              </table>
+            </Scroll>
+          </div>
+        ))}
+      </div>
+      <div className="hidden md:block">
+        <Scroll label={`${x.key}: every pairing`}>
+          {/* As wide as its columns, not the page: stretched to full width, five columns spread so far that
+              each number sat a long way from its pairing (the owner found it too spaced out). */}
+          <table className="w-auto text-sm tabular-nums [&_td]:whitespace-nowrap" style={{ minWidth: `${9 + 6 * cols.length * x.sides.length}rem` }}>
+            <thead>
+              <tr>
+                <th rowSpan={2} className={`${th} align-bottom`}>
+                  Pairing
                 </th>
-              ))}
-            </tr>
-            <tr className="align-bottom">
-              {x.sides.flatMap(({ d }) =>
-                cols.map((c, j) => (
-                  <th key={`${d}${c}`} scope="col" className={`${thNum} ${j === 0 ? "pl-6" : ""}`}>
-                    {c}
+                {x.sides.map(({ d }) => (
+                  <th key={d} colSpan={cols.length} scope="colgroup" className="pb-1 pl-6 text-left text-xs font-medium">
+                    {DEVICE[d]}
                   </th>
+                ))}
+              </tr>
+              <tr className="align-bottom">
+                {x.sides.flatMap(({ d }) =>
+                  cols.map((c, j) => (
+                    <th key={`${d}${c}`} scope="col" className={`${thNum} ${j === 0 ? "pl-6" : ""}`}>
+                      {c}
+                    </th>
+                  )),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {P3.flatMap((pf, i) =>
+                P3.map((dc, j) => (
+                  <tr key={`${pf}${dc}`} className="border-t border-rule">
+                    <th scope="row" className="whitespace-nowrap py-2.5 pr-4 text-left font-medium">
+                      {pf} → {dc}
+                    </th>
+                    {x.sides.flatMap(({ d, m }) => {
+                      const v = pairVals(m, d, i, j, dc);
+                      if (typeof v === "string")
+                        return [
+                          <td key={`${d}x`} colSpan={cols.length} className="py-2.5 pl-6 pr-4 text-left text-xs text-ink-soft">
+                            {v}
+                          </td>,
+                        ];
+                      return cols.map((col, k) => (
+                        <td key={`${d}${col}`} className={`py-2.5 pr-4 text-right ${k === 0 ? "pl-6" : ""}`}>
+                          {v[col]}
+                        </td>
+                      ));
+                    })}
+                  </tr>
                 )),
               )}
-            </tr>
-          </thead>
-          <tbody>
-            {P3.flatMap((pf, i) =>
-              P3.map((dc, j) => (
-                <tr key={`${pf}${dc}`} className="border-t border-rule">
-                  <th scope="row" className="whitespace-nowrap py-2.5 pr-4 text-left font-medium">
-                    {pf} → {dc}
-                  </th>
-                  {x.sides.flatMap(({ d, m }) => {
-                    const c = m.cells[i][j];
-                    if (!c)
-                      return [
-                        <td key={`${d}x`} colSpan={cols.length} className="py-2.5 pl-6 pr-4 text-left text-xs text-ink-soft">
-                          {d === "sd" ? "not run, to match the tablet" : m.fits === 4 ? "refused by memory guard" : "did not fit in memory"}
-                        </td>,
-                      ];
-                    const val: Record<string, string> = {
-                      Decoding: pct(100 * c.decodeShare),
-                      Handoff: c.handoffSeconds > 0 ? `${c.handoffSeconds.toFixed(2)} s` : "none",
-                      "Slow steps": dc === "CPU" ? String(c.stalls) : "n/a",
-                      "Longest step": `${grouped(1000 * c.longestStepS)} ms`,
-                      "End token": c.eogFirst > 0 ? `${c.eogTurns}, ${c.eogFirst} first` : String(c.eogTurns),
-                      Start: `${c.startApC.toFixed(1)} °C`,
-                      Gate: c.gate === "passed" ? "passed" : "ran out",
-                      Waited: c.gateWaitS === null ? "unread" : `${c.gateWaitS} s`,
-                      "Capped, severe": `${c.cappedTurns}, ${c.hotTurns} of ${m.turns}`,
-                    };
-                    return cols.map((col, k) => (
-                      <td key={`${d}${col}`} className={`py-2.5 pr-4 text-right ${k === 0 ? "pl-6" : ""}`}>
-                        {val[col]}
-                      </td>
-                    ));
-                  })}
-                </tr>
-              )),
-            )}
-          </tbody>
-        </table>
-      </Scroll>
-      <Bullets items={legendOf[view]} />
+            </tbody>
+          </table>
+        </Scroll>
+      </div>
+      <Bullets items={legendOf(x)[view]} />
     </div>
   );
 }
@@ -776,12 +949,126 @@ const phaseExample: PhaseExample | null =
       }
     : null;
 
+// The CPU threads question: each device's longest heat probe started from an idle, cool device (status 0),
+// so its cool runs at 6 and 2 threads are the cleanest same-turn comparison of thread counts the run has.
+const idleRun = (d: "mtk" | "sd") => hotLongest.find((u) => u.device === d);
+const idleDecode = (d: "mtk" | "sd", t: "6" | "2") => idleRun(d)?.probes[`cool${t}`]?.decodeTokS ?? null;
+const threadsHurtSd = (idleDecode("sd", "2") ?? 0) > (idleDecode("sd", "6") ?? Infinity);
+// Heated on purpose at the matrices' 6 threads: the share of its cool prefill rate the S24's CPU kept.
+const sdPrefillKept = known(
+  probes.filter((u) => u.device === "sd").map((u) => (u.probes.hot6 && u.probes.cool6 ? (100 * u.probes.hot6.prefillTokS) / u.probes.cool6.prefillTokS : null)),
+);
+// Tablet runs heated to critical (4) right after a model's pairings: the source of its 20-minute loss range.
+const mtkCritRuns = hot20.filter((u) => u.device === "mtk" && u.maxStatus >= 4).length;
+
+// Each device's cores by type, for the device cards' lede.
+const WORD = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight"];
+const coresOf = (spec: typeof mtkSpec, type: string) => spec.clusters.filter((c) => c.type === type).reduce((a, c) => a + c.cores.length, 0);
+const say = (n: number) => WORD[n] ?? String(n);
+
+// Models the tablet could not run every pairing of: no room for a CPU or GPU copy beside its NPU copy
+// (5 pairings), or its NPU copy refused (4).
+const fiveOnly = [...new Set(mtkModels.filter((m) => m.fits === 5).map(short))];
+const fourOnly = [...new Set(mtkModels.filter((m) => m.fits === 4).map(short))];
+
+// The memory figure. Below md, one card per model with both devices, so a phone never cuts a number.
+const memCell = (m: MtkModel, k: number) => (m.npuMemoryMb === null ? (k === 1 ? "not run, to match the tablet" : m.fits === 4 ? "refused by memory guard" : "n/a") : `${grouped(m.npuMemoryMb)} MiB`);
+const memSub = (m: MtkModel) => `${m.fits} of 9 pairings, ${m.processes} ${m.processes === 1 ? "process" : "processes"}`;
+function MemoryFigure() {
+  return (
+    <>
+      <ul className="space-y-3 md:hidden">
+        {both.map(({ full, t }) => (
+          <li key={short(full)} className="rounded-2xl border border-rule p-4 text-sm tabular-nums">
+            <p className="font-medium">
+              <DuoLabel m={full} />
+            </p>
+            <dl className="mt-2 space-y-2">
+              {(
+                [
+                  ["mtk", t],
+                  ["sd", full],
+                ] as const
+              ).map(([d, m], k) => (
+                <div key={d}>
+                  <dt className="text-xs text-ink-soft">{DEVICE[d]}</dt>
+                  <dd>
+                    {memCell(m, k)}
+                    <span className="block text-xs text-ink-soft">{memSub(m)}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden md:block">
+        <Table
+          label="Memory each NPU copy took"
+          head={["Model", MTK, SD]}
+          min="32rem"
+          rows={both.map(({ full, t }) => [
+            <DuoLabel key="m" m={full} />,
+            ...[t, full].map((m, k) => (
+              <span key={k} className="block">
+                {memCell(m, k)}
+                <span className="block text-xs text-ink-soft">{memSub(m)}</span>
+              </span>
+            )),
+          ])}
+        />
+      </div>
+    </>
+  );
+}
+
+// The words the findings and results use, defined before the findings (owner review, 2026-11-22).
+const terms: [string, React.ReactNode][] = [
+  ["Turn", "One message and the reply to it."],
+  ["The models", "Q4_0 and Q8_0 are model files whose weights are stored in 4 and 8 bits, in GGUF, llama.cpp's file format. Hybrid: a model that mixes attention with other kinds of layers."],
+  ["llama.cpp", "The open-source engine that ran the models on both devices' CPUs and GPUs, and on the Snapdragon's NPU."],
+  ["Export", "The model file built for MediaTek's NPU runtime, with its own 8-bit or 4-bit weights. The Dimensity's NPU ran this, not the GGUF."],
+  ["Stop token", "The token that ends a reply."],
+  ["Threads", "How many CPU cores work on the model at once."],
+  [
+    "Cooling gate",
+    `Before each pairing, a wait of up to ${mtkRun.gate.maxS / 60} minutes for ${mtkRun.gate.limitC} °C or less, every clock limit back at its top and no heat warning. When the wait ran out, the pairing started warm.`,
+  ],
+  ["Clock limit", "The top speed Android lets a group of CPU cores run at. It lowers it as the device heats."],
+  ["Heat status", "Android's heat warning, 0 to 6: none, light, moderate, severe, critical, emergency, shutdown."],
+  ["Unit", "One physical device."],
+  ["Memory guard", "Our check that refuses to load a model copy that would leave too little free memory."],
+];
+function Terms() {
+  return (
+    <dl className="mt-8 grid gap-x-8 gap-y-3 text-sm leading-6 sm:grid-cols-[9rem_minmax(0,1fr)]">
+      {terms.map(([t, d]) => (
+        <div key={t} className="contents">
+          <dt className="font-medium">{t}</dt>
+          <dd className="text-ink-soft">{d}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export default function DimensitySnapdragon() {
   const stallPost = (
     <Go href="/research/decode-stall/" className={link}>
       the decode-stall post
     </Go>
   );
+  const sdWarm = gateTotals.sd;
+  const mtkWarm = gateTotals.mtk;
+  const rev = reversed[0];
+  const revOutcome = rev ? (rev.mtk ? "the tablet still finished first" : rev.sd ? "the phone finished first" : "the two tied") : "";
+  const otherTies = ties.filter((x) => x !== rev);
+  const brokenStop = brokenNpu.map(({ t }) => {
+    const npu = t.cells[2].filter((c) => c !== null);
+    return { label: t.name.split(" ").slice(1).join(" "), stop: npu.reduce((a, c) => a + c!.eogFirst, 0), of: npu.length * t.turns };
+  });
+  const brokenFamily = [...new Set(brokenNpu.map(({ t }) => t.name.split(" ")[0]))];
+  const sdAgree = brokenNpu.reduce((a, { s }) => ({ same: a.same + (s.npuFirstToken?.same ?? 0), of: a.of + (s.npuFirstToken?.of ?? 0) }), { same: 0, of: 0 });
   return (
     <Post
       href={href}
@@ -800,6 +1087,7 @@ export default function DimensitySnapdragon() {
         <Section id="phases" title="Reading the prompt, writing the reply">
           <Figure id="explainer" title="Prefill and decode" lede="Every reply has two phases, and they load the phone in different ways.">
             <PhaseExplainer example={phaseExample} pairing />
+            <Terms />
           </Figure>
         </Section>
       )}
@@ -810,16 +1098,31 @@ export default function DimensitySnapdragon() {
             both.length === 0
               ? [{ headline: "No model has finished on both devices yet", line: <>The comparison appears here once one has.</> }]
               : [
+                  {
+                    headline: sdPick !== mtkPick ? `Fastest pairing: ${sdPick} on the Snapdragon, ${mtkPick} on the Dimensity` : `Fastest pairing: ${sdPick} on both`,
+                    line: (
+                      <>
+                        {sdPick} on {sdPickN} of {both.length} models on the {SD}; {mtkPick} on {mtkPickN} of {both.length} on the {MTK}
+                        {npuCpuGaps.length > 0 &&
+                          `, where NPU prefill with CPU decode came within ${pct(Math.max(...npuCpuGaps))} on the ${npuCpuGaps.length} models where it ran and its output held${
+                            npuCpuNotRun > 0 ? `, and could not run on ${npuCpuNotRun} for lack of memory` : ""
+                          }`}
+                        .
+                      </>
+                    ),
+                  },
                   ...(npuBoth
                     ? [
                         {
                           headline:
                             Math.min(...sdNpuPre) >= 2 && mostlyBelow(mtkNpuPre)
-                              ? "Prefill: Snapdragon's NPU is several times its CPU; MediaTek's mostly trails it"
+                              ? "Prefill: the Snapdragon's NPU is several times its CPU; the Dimensity's mostly trails it"
                               : "Prefill: the NPU against the CPU",
                           line: (
                             <>
-                              NPU against CPU: {range(sdNpuPre, 1)}× on the {SD}, {range(mtkNpuPre, 2)}× on the {MTK}.
+                              NPU against CPU: {range(sdNpuPre, 1)}× on the {SD}, {range(mtkNpuPre, 2)}× on the {MTK}
+                              {!gpuHidden && `; the GPUs, through llama.cpp, ${range(sdGpuPre, 2)}× and ${range(mtkGpuPre, 2)}×`}. Reading the prompt took only{" "}
+                              {range(promptShares, 0)}% of each fastest pairing&apos;s time.
                             </>
                           ),
                         },
@@ -828,63 +1131,64 @@ export default function DimensitySnapdragon() {
                             below(sdNpuDec) && below(mtkNpuDec)
                               ? "Decode: both NPUs trail their CPUs"
                               : below(mtkNpuDec) && close(sdNpuDec)
-                                ? "Decode: Snapdragon's NPU matches its CPU; MediaTek's trails it"
+                                ? "Decode: the Snapdragon's NPU matches its CPU; the Dimensity's trails it"
                                 : "Decode: the NPU against the CPU",
                           line: (
                             <>
                               NPU against CPU: {range(sdNpuDec, 2)}× on the {SD}, {range(mtkNpuDec, 2)}× on the {MTK}.
+                              {threadsHurtSd && " The CPUs used 6 threads; from idle, the phone's CPU wrote faster on 2, so its CPU figures may be low."}
                             </>
                           ),
                         },
                       ]
                     : []),
                   {
-                    headline: sdPick !== mtkPick ? `Fastest pairing: ${sdPick} on Snapdragon, ${mtkPick} on MediaTek` : `Fastest pairing: ${sdPick} on both`,
-                    line: (
-                      <>
-                        {sdPick} on {sdPickN} of {both.length} model rows on the {SD}; {mtkPick} on {mtkPickN} of {both.length} on the {MTK}.
-                      </>
-                    ),
-                  },
-                  {
-                    headline: gpuApart ? "GPU prefill: Snapdragon's keeps up with its CPU; MediaTek's does not" : "GPU prefill against the CPU",
-                    hide: sdGpuPre.length === 0 || mtkGpuPre.length === 0,
-                    line: (
-                      <>
-                        GPU against CPU: {range(sdGpuPre, 2)}× on the {SD}, {range(mtkGpuPre, 2)}× on the {MTK}.
-                      </>
-                    ),
-                  },
-                  {
                     headline:
-                      mtkWins.length === leads.length
-                        ? `The ${MTK} finished every model first`
-                        : sdWins.length === leads.length
-                          ? `The ${SD} finished every model first`
-                          : 2 * mtkWins.length > leads.length
-                            ? `The ${MTK} finished most models first`
-                            : 2 * sdWins.length > leads.length
-                              ? `The ${SD} finished most models first`
-                              : "Finishes were split between the devices",
+                      2 * mtkWins.length > leads.length && 2 * sdWarm.warm > sdWarm.of
+                        ? `The ${MTK} finished most models first; the phone mostly started warm`
+                        : 2 * mtkWins.length > leads.length
+                          ? `The ${MTK} finished most models first`
+                          : 2 * sdWins.length > leads.length
+                            ? `The ${SD} finished most models first`
+                            : "Finishes were split between the devices",
                     line: (
                       <>
-                        {MTK}: {mtkWins.length} of {leads.length} model rows, by up to {pct(Math.max(0, ...mtkWins.map((x) => x.pct)))}.
-                        {sdWins.length > 0 && ` ${SD}: ${andList(sdWins.map((x) => `${x.model}, by ${pct(x.pct)}`))}.`}
-                        {leads.length > mtkWins.length + sdWins.length && ` Ties: ${leads.length - mtkWins.length - sdWins.length}.`}
-                        {` Replies took ${range([...replyShare("mtk"), ...replyShare("sd")], 0)}% of the fastest pairings' time.`}
+                        {MTK} first on {mtkWins.length} of {leads.length}, by up to {pct(Math.max(0, ...mtkWins.map((x) => x.pct)))}
+                        {sdWins.length > 0 && `; ${SD} first on ${andList(sdWins.map((x) => x.model))}`}
+                        {otherTies.length > 0 && `; tied on ${andList(otherTies.map((x) => x.model))}`}. Of the {sdWarm.of} pairings both devices ran, the phone passed the cooling gate on{" "}
+                        {sdWarm.of - sdWarm.warm}, the tablet on {mtkWarm.of - mtkWarm.warm}.
+                        {rev && ` On ${rev.model}, the one model where the tablet started warm instead, ${revOutcome}.`}
                       </>
                     ),
                   },
+                  ...(brokenNpu.length > 0
+                    ? [
+                        {
+                          headline: `The Dimensity's NPU export broke ${andList(brokenFamily)}`,
+                          line: (
+                            <>
+                              After its NPU read the prompt, every reply began with a stop token ({brokenStop.map((x) => `${x.label}: ${x.stop} of ${x.of} turns`).join("; ")}), so a chat
+                              would have ended at once. The Snapdragon&apos;s NPU chose its CPU&apos;s first token on {sdAgree.same} of the same {sdAgree.of}.
+                            </>
+                          ),
+                        },
+                      ]
+                    : []),
                   {
-                    headline: fell && softOnly && noStall ? "Heat: clock limits fell; no probe step took over half a second" : "Heat on the two devices",
+                    headline: fell && softOnly && noStall ? "Heat slowed the CPUs but never stalled them" : "Heat on the two devices",
                     line: (
                       <>
-                        {fell && `Heated to critical after a matrix, CPU decode fell ${range(sdLoss, 0)}% on the ${SD}, ${range(mtkLoss, 0)}% on the ${MTK}. `}
-                        {softOnly && noStall && `In every probe, up to ${longestHeat} minutes, all cores read online and no decode step passed half a second.`}
+                        {fell &&
+                          `Heated on purpose right after a model's pairings, until Android reported critical, the phone's CPU wrote ${range(sdLoss, 0)}% slower; the ${
+                            mtkCritRuns === 1 ? "one tablet run" : "tablet runs"
+                          } that got as hot, ${range(mtkLoss, 0)}%. `}
+                        {softOnly && noStall && (
+                          <>All eight cores read online and no decode step took over half a second, unlike the Snapdragon 8 Elite Gen 5 in {stallPost}.</>
+                        )}
                       </>
                     ),
                   },
-                ].filter((x) => !("hide" in x && x.hide))
+                ]
           }
         />
       </Section>
@@ -894,90 +1198,12 @@ export default function DimensitySnapdragon() {
           id="devices"
           centerNote
           title="Two devices of one generation"
-          lede="Both use Cortex-X4 and Cortex-A720 cores; the Snapdragon adds two Cortex-A520. Each vendor has its own GPU and NPU."
+          lede={`The tablet has ${say(coresOf(mtkSpec, "Cortex-X4"))} Cortex-X4 cores, Arm's largest, and ${say(coresOf(mtkSpec, "Cortex-A720"))} Cortex-A720; the phone has ${say(
+            coresOf(sdSpec, "Cortex-X4"),
+          )} X4, ${say(coresOf(sdSpec, "Cortex-A720"))} A720 and ${say(coresOf(sdSpec, "Cortex-A520"))} small Cortex-A520. Each vendor has its own GPU and NPU.`}
           note="Core types and top clocks from the devices' CPU registers and clock limits."
         >
           <PhoneSpecs phones={[mtkSpec, sdSpec]} throttle={false} />
-        </Figure>
-
-        <Figure
-          id="fastest"
-          title="The fastest pairing for each model"
-          lede="A pairing is the processor that reads the prompt, then the one that writes the reply. Each device's fastest, over the same turns."
-        >
-          <FastestCards />
-          <div className="hidden md:block">
-            <Scroll label="The fastest pairing for each model">
-              <table className="w-full min-w-[40rem] text-sm tabular-nums">
-                <thead>
-                  <tr className="align-bottom">
-                    <th className={th}>Model</th>
-                    <th className={th}>{MTK}</th>
-                    <th className={th}>{SD}</th>
-                    <th className={`${thNum} pr-0`}>Finished first</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {both.map(({ full, t }, i) => {
-                    const a = fastest(t);
-                    const b = fastest(full);
-                    const l = leads[i];
-                    return (
-                      <tr key={short(full)} className="border-t border-rule">
-                        <th scope="row" className="py-3 pr-4 text-left font-medium">
-                          <DuoLabel m={full} />
-                        </th>
-                        <td className="whitespace-nowrap py-3 pr-4">
-                          <span className={l.mtk ? "font-medium text-blue-deep" : ""}>
-                            {name(a)} · {grouped(a.cell.seconds)} s
-                          </span>
-                          <CpuOnly m={t} />
-                          <StopMark m={t} />
-                        </td>
-                        <td className="whitespace-nowrap py-3 pr-4">
-                          <span className={l.sd ? "font-medium text-blue-deep" : ""}>
-                            {name(b)} · {grouped(b.cell.seconds)} s
-                          </span>
-                          <CpuOnly m={full} />
-                          <StopMark m={full} />
-                        </td>
-                        <td className="whitespace-nowrap py-3 text-right">{l.mtk ? `${MTK} (${pct(l.pct)} less time)` : l.sd ? `${SD} (${pct(l.pct)} less time)` : "tie"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </Scroll>
-          </div>
-          <Bullets
-            items={[
-              "NPU → CPU: the NPU reads the prompt, the CPU writes the reply. Times are totals for the model's turns.",
-              "Under each: how much longer CPU only took, unless CPU only was the fastest.",
-              sdModels.some((m) => m.fits < 9) && `${andList(sdModels.filter((m) => m.fits < 9).map(short))}: the ${SD} ran only the pairings the tablet ran.`,
-              forced.length > 0 && "Stop token first: every reply began with a stop token, so a chat would have ended there. The bench kept writing.",
-              "One kept timed run per pairing; gaps of a few percent may come from run order or the unit.",
-              "Core mix, runtimes, heat and memory all differ, so this cannot say why one device was faster.",
-            ]}
-          />
-        </Figure>
-
-        <Figure id="split" title="Where the time went" lede="Each device's fastest pairing from the table above, split into reading the prompt and writing the reply.">
-          <SplitFigure />
-          <Bullets
-            items={[
-              "Prompt: reading the turn's new tokens, the first token and any handoff. Reply: the decoding after the first token.",
-              both.length > 0 && `Each turn read ${turnNew} new prompt tokens on average and wrote ${turnReply} reply tokens.`,
-              "In each row both bars share one scale, the longer total filling its column; across rows, compare the seconds.",
-              "First: the device whose fastest pairing finished the model's turns in less time.",
-              "Turns that read more prompt per reply token would shift these totals; this run did not measure that.",
-            ]}
-          />
-        </Figure>
-
-        <Figure id="matrices" title="Every pairing, model by model">
-          <div id="processors" className="scroll-mt-28 lg:scroll-mt-16">
-            <DuoViews />
-          </div>
         </Figure>
 
         <Figure id="npu" title="The NPU and the GPU against the CPU" lede="Each processor's rate as a multiple of the CPU's, on the same turns, model by model.">
@@ -1008,17 +1234,100 @@ export default function DimensitySnapdragon() {
           />
           <Bullets
             items={[
-              "A token is a word or part of one; rates are tokens per second.",
-              "Each rate pools the pairings that used that processor, the same pairings on both devices.",
-              noNpuOnMtk.length > 0 && `${andList(noNpuOnMtk)}: our memory guard refused the ${MTK}'s NPU copy, so its NPU is not compared.`,
+              "Rates are tokens per second. Each pools the pairings that used that processor, the same pairings on both devices.",
+              "Under each device, what ran the processor, so a ratio compares runtimes and files as well as chips.",
+              2 * sdWarm.warm > sdWarm.of &&
+                sdPrefillKept.length > 0 &&
+                `The ${SD}'s CPU rates were measured warm: heated on purpose its CPU read prompts at ${range(sdPrefillKept, 0)}% of its cool rate. Its NPU ratios may be high for that.`,
             ]}
           />
         </Figure>
 
         <Figure
+          id="fastest"
+          title="The fastest pairing for each model"
+          lede="Each device's fastest, over the same turns."
+        >
+          <FastestCards />
+          <div className="hidden md:block">
+            <Scroll label="The fastest pairing for each model">
+              <table className="w-full min-w-[40rem] text-sm tabular-nums">
+                <thead>
+                  <tr className="align-bottom">
+                    <th className={th}>Model</th>
+                    <th className={th}>{MTK}</th>
+                    <th className={th}>{SD}</th>
+                    <th className={`${thNum} pr-0`}>Finished first</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {both.map(({ full, t }, i) => {
+                    const a = fastest(t);
+                    const b = fastest(full);
+                    const l = leads[i];
+                    return (
+                      <tr key={short(full)} className="border-t border-rule">
+                        <th scope="row" className="py-3 pr-4 text-left font-medium">
+                          <DuoLabel m={full} />
+                        </th>
+                        <td className="whitespace-nowrap py-3 pr-4">
+                          <span className={l.mtk ? "font-medium text-blue-deep" : ""}>
+                            {name(a)} · {grouped(a.cell.seconds)} s
+                          </span>
+                          <DeviceNotes m={t} />
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-4">
+                          <span className={l.sd ? "font-medium text-blue-deep" : ""}>
+                            {name(b)} · {grouped(b.cell.seconds)} s
+                          </span>
+                          <DeviceNotes m={full} />
+                        </td>
+                        <td className="whitespace-nowrap py-3 text-right">{l.mtk ? `${MTK} (${pct(l.pct)} less time)` : l.sd ? `${SD} (${pct(l.pct)} less time)` : finish(l)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </Scroll>
+          </div>
+          <Bullets
+            items={[
+              "NPU → CPU: the NPU reads the prompt, the CPU writes the reply. Times are totals for the model's turns.",
+              `Under each: how much longer CPU only took, unless it was the fastest; any pairing within ${TIE_PCT}%; and how many of its pairings started warm.`,
+              `Gaps under ${TIE_PCT}% are ties: run order or the unit can move a total a few percent.`,
+              anyFailed && "Output failed: every reply began with a stop token. Those pairings are left out of the fastest.",
+              fiveOnly.length > 0 &&
+                `${andList(fiveOnly)}: the tablet had no room for a CPU or GPU copy beside the NPU copy, so it ran the 5 pairings that stay on one side.${
+                  fourOnly.length > 0 ? ` ${andList(fourOnly)}: the memory guard refused its NPU copy, so 4.` : ""
+                }`,
+              sdModels.some((m) => m.fits < 9) && `${andList(sdModels.filter((m) => m.fits < 9).map(short))}: the ${SD} ran only the pairings the tablet ran.`,
+            ]}
+          />
+        </Figure>
+
+        <Figure id="split" title="Where the time went" lede="Each device's fastest pairing from the table above, split into reading the prompt and writing the reply.">
+          <SplitFigure />
+          <Bullets
+            items={[
+              "Prompt: reading the turn's new tokens, the first token and any handoff. Reply: the decoding after the first token.",
+              both.length > 0 && `Each turn read ${turnNew} new prompt tokens on average and wrote ${turnReply} reply tokens.`,
+              "In each row both bars share one scale, the longer total filling its column; across rows, compare the seconds.",
+              `First: the device whose fastest pairing finished the model's turns in at least ${TIE_PCT}% less time.`,
+              "Turns that read more prompt per reply token would shift these totals; this run did not measure that.",
+            ]}
+          />
+        </Figure>
+
+        <Figure id="matrices" title="Every pairing, model by model" lede="One pairing grid per device: the row read the prompt, the column wrote the reply.">
+          <div id="processors" className="scroll-mt-28 lg:scroll-mt-16">
+            <DuoViews />
+          </div>
+        </Figure>
+
+        <Figure
           id="pairings"
           title="Every pairing: handoff, steps and the heat it started in"
-          lede="What the matrices do not show, pairing by pairing, with both devices side by side over the same turns."
+          lede="What the pairing grids do not show, pairing by pairing."
         >
           <Switches
             axes={[
@@ -1045,13 +1354,12 @@ export default function DimensitySnapdragon() {
               `Clock limits every ${range(
                 mtkSessions.map((x) => x.everyS),
                 0,
-              )} seconds; Android's heat status (0 none to 6 shutdown, 4 critical) every ${range(
+              )} seconds; Android's heat status every ${range(
                 mtkSessions.map((x) => x.statusEveryS),
                 0,
               )}.`,
               "AP is the main chip's temperature sensor; SKIN is the casing's.",
               allOnlineInMatrix && "All eight cores read online in every sample, on both devices.",
-              `Before each pairing, the cooling gate passed on ${mtkGate.of - mtkGate.out} of ${mtkGate.of} ${MTK} pairings and ${sdGate.of - sdGate.out} of ${sdGate.of} ${SD} pairings; the rest started warm.`,
             ]}
           />
         </Figure>
@@ -1112,23 +1420,22 @@ export default function DimensitySnapdragon() {
           />
           <Bullets
             items={[
-              "Hottest: Android's heat status at its highest during the run (none, light, moderate, severe, critical).",
-              `The ${andList(probeRuns.filter((u) => u.long && u.heatMinutes !== null).map((u) => Math.round(u.heatMinutes!)).sort((x, y) => x - y).map(String))}-minute runs started from an idle device; the others right after that model's matrix.`,
+              "Hottest: Android's heat status at its highest during the run.",
+              `The ${andList(probeRuns.filter((u) => u.long && u.heatMinutes !== null).map((u) => Math.round(u.heatMinutes!)).sort((x, y) => x - y).map(String))}-minute runs started from an idle device; the others right after that model's pairings.`,
               `The 2-thread probe came after the 6-thread one and another ${range(known(probes.map((u) => u.heat2Minutes)), 0)} minutes of heating.`,
               ...unitSplit,
               ...leftOut.map(
                 (u) =>
                   `A ${Math.round(u.heatMinutes!)}-minute ${DEVICE[u.device]} run on unit ${u.unit}, started from idle, reached ${STATUS[u.maxStatus]}; the table keeps each device's longest run.`,
               ),
-              softOnly && "Every run lowered its CPU clock limits, and all eight cores read online.",
-              noStall && "No decode step took over half a second.",
+              softOnly && "Every run lowered its CPU clock limits.",
               coolStatus("sd").length > 0 &&
                 coolStatus("mtk").length > 0 &&
                 Math.min(...coolStatus("sd")) > Math.max(...coolStatus("mtk")) &&
-                `After a matrix, the ${SD} started its cool runs warmer: status ${range(coolStatus("sd"), 0)} against ${range(coolStatus("mtk"), 0)}.`,
+                `After a model's pairings, the ${SD} started its cool runs warmer: status ${range(coolStatus("sd"), 0)} against ${range(coolStatus("mtk"), 0)}.`,
               "Units and starting heat differ, so these runs do not show which chip throttles more.",
               "A shell sees whether cores are online, not the pause switches themselves.",
-              <>On the Snapdragon 8 Elite Gen 5, the hard throttle paused six cores: {stallPost}.</>,
+              "On the Snapdragon 8 Elite Gen 5, the hard throttle paused six cores.",
             ]}
           />
         </Figure>
@@ -1138,12 +1445,16 @@ export default function DimensitySnapdragon() {
           title="The first reply token after an NPU prefill"
           lede="How often the reply's first token, after the NPU read the prompt, was the one CPU only chose on the same turn."
         >
+          <TokenStack />
           <TokenTable />
           <Bullets
             items={[
               "Same and stop-token counts: one per turn and per pairing that read the prompt on the NPU, the same pairings on both.",
               "Distinct first tokens: how many different first tokens those replies began with.",
-              `The ${MTK}'s NPU reads its own export, not the GGUF, so its first token can differ.`,
+              <>
+                <span className="font-medium text-[#d9480f]">Orange</span>: replies that began with a stop token after the NPU read the prompt.
+              </>,
+              `The ${MTK}'s NPU reads its own export, so its first token can differ.`,
               <>
                 Every Qwen3 reply after the {MTK}&apos;s NPU read the prompt began with <code>&lt;|file_sep|&gt;</code>, a file-separator token that llama.cpp treats as end-of-generation, where CPU only began with{" "}
                 <code>&lt;think&gt;</code>. Calibrating the export on nine prompts instead of two did not change it on any of 23 turns; the cause is still unknown.
@@ -1154,28 +1465,11 @@ export default function DimensitySnapdragon() {
         </Figure>
 
         <Figure id="memory" title="Memory each NPU copy took" lede="How much free memory each device lost loading the model for its NPU, the median over its loads.">
-          <Table
-            label="Memory each NPU copy took"
-            head={["Model", MTK, SD]}
-            min="32rem"
-            rows={both.map(({ full, t }) => [
-              <DuoLabel key="m" m={full} />,
-              ...[t, full].map((m, k) => (
-                <span key={k} className="block">
-                  {m.npuMemoryMb === null ? (k === 1 ? "not run, to match the tablet" : m.fits === 4 ? "refused by memory guard" : "n/a") : `${grouped(m.npuMemoryMb)} MiB`}
-                  <span className="block text-xs text-ink-soft">
-                    {m.fits} of 9 pairings, {m.processes} {m.processes === 1 ? "process" : "processes"}
-                  </span>
-                </span>
-              )),
-            ])}
-          />
+          <MemoryFigure />
           <Bullets
             items={[
               `${MTK}: beside the NPU copy of Qwen3 1.7B, ${(mtkMemory.leftMb / 1024).toFixed(1)} GiB was free.`,
               `A CPU or GPU copy of Qwen3 1.7B Q4_0 needed ${(mtkMemory.neededMb / 1024).toFixed(1)} GiB, our margin included.`,
-              `So ${andList([...new Set(mtkModels.filter((m) => m.fits === 5).map(short))])} ran 5 pairings: none passing between the NPU and another processor.`,
-              `${andList(mtkModels.filter((m) => m.fits === 4).map(short))}: our memory guard refused the ${MTK}'s NPU copy before loading.`,
               `${SD}: one GGUF for every processor, but a copy per processor, so some models needed more than one process.`,
             ]}
           />
@@ -1201,9 +1495,9 @@ export default function DimensitySnapdragon() {
             <Bullets
               small={false}
               items={[
-                `Galaxy Tab S10+ (${MTK}) and Galaxy S24 Ultra (${SD}): 12 GB, Android 16.`,
+                `Galaxy Tab S10+ tablet (${MTK}) and Galaxy S24 Ultra phone (${SD}): 12 GB, Android 16.`,
                 `Firebase Device Streaming, shell only, ${mtkRun.dates}.`,
-                "One unit per model on each device, after a warm-up.",
+                "One unit per model on each device, not always the same one, after a warm-up.",
               ]}
             />
           </Row>
@@ -1224,8 +1518,7 @@ export default function DimensitySnapdragon() {
               small={false}
               items={[
                 `${new Set(mtkModels.map((m) => m.name)).size} models in ${mtkModels.length} rows: Qwen3 1.7B at both Q4_0 and Q8_0.`,
-                "The same GGUF files on both. Q4_0 and Q8_0 store weights at 4 and 8 bits.",
-                "Hybrid: a model that mixes attention with other kinds of layers.",
+                "The same GGUF files on both.",
                 `The same turns on both, within the tablet NPU's ${grouped(mtkRun.windowTokens)}-token window.`,
                 ...both.filter(({ s }) => s.convs < 9).map(({ s }) => `${short(s)}: ${s.convs} of the 9 conversations, on both.`),
               ]}
@@ -1237,12 +1530,11 @@ export default function DimensitySnapdragon() {
               items={["Each reply runs to the dataset's reply length, even past a stop token.", "Each next turn starts from the dataset's history, not the model's reply."]}
             />
           </Row>
-          <Row label="Order and gate">
+          <Row label="Order">
             <Bullets
               small={false}
               items={[
                 "Each model's pairings in a seeded order.",
-                `Before each pairing, up to ${mtkRun.gate.maxS / 60} minutes for ${mtkRun.gate.limitC} °C or less, top clock limits and heat status 0.`,
                 "The same logger on both devices.",
                 "After each turn, outside the timing, the S24 also read Android's heat status; the tablet read its clocks.",
               ]}
@@ -1254,7 +1546,31 @@ export default function DimensitySnapdragon() {
       <Section id="limits" title="Limits">
         <Rows>
           <Row label="Two devices">
-            <Bullets small={false} items={["Different NPU software and files.", "Different form factors and cooling.", "So this compares devices as shipped, not chips alone."]} />
+            <Bullets
+              small={false}
+              items={[
+                "Different NPU software and files.",
+                "Different form factors and cooling: a tablet and a phone.",
+                "So this compares two devices with the runtimes we could run on them, not chips alone.",
+              ]}
+            />
+          </Row>
+          <Row label="Threads">
+            <Bullets
+              small={false}
+              items={[
+                "Not pinned to cores, so on the phone the scheduler may place some on its two small Cortex-A520 cores.",
+                idleDecode("sd", "6") !== null &&
+                  idleDecode("sd", "2") !== null &&
+                  idleDecode("mtk", "6") !== null &&
+                  idleDecode("mtk", "2") !== null &&
+                  `From idle, the phone's CPU wrote ${idleDecode("sd", "2")!.toFixed(1)} tokens a second on 2 threads against ${idleDecode("sd", "6")!.toFixed(1)} on 6; the tablet's ${idleDecode(
+                    "mtk",
+                    "2",
+                  )!.toFixed(1)} against ${idleDecode("mtk", "6")!.toFixed(1)}.`,
+                "We did not rerun the comparison at other thread counts.",
+              ]}
+            />
           </Row>
           <Row label="Processes">
             <Bullets
@@ -1271,7 +1587,6 @@ export default function DimensitySnapdragon() {
               small={false}
               items={[
                 `One kept timed run per pairing; for ${MTK} Llama 3.2 1B, the second run.`,
-                2 * sdGate.out > sdGate.of && 2 * mtkGate.out < mtkGate.of && `Starting heat differed: most ${SD} pairings started warm, few ${MTK} pairings did.`,
                 `${MTK} Llama 3.2 1B ran a second time, once its NPU runtime applied the model's position scaling; the first run's NPU replies drifted past a few hundred tokens.`,
               ]}
             />
@@ -1288,7 +1603,7 @@ export default function DimensitySnapdragon() {
           <Row label="Not measured">
             <Bullets
               small={false}
-              items={["Answer quality, beyond the first-token check.", "Energy.", "A device in a hand.", `Contexts past ${grouped(mtkRun.windowTokens)} tokens.`]}
+              items={["Answer quality.", "Energy.", "A device in a hand.", `Contexts past ${grouped(mtkRun.windowTokens)} tokens.`]}
             />
           </Row>
         </Rows>

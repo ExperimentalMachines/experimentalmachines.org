@@ -9,13 +9,17 @@
 import { useId, useState } from "react";
 import { Scroll, grouped, ordinal, slower } from "@/components/openweights/pd-parts";
 import { DEVICE, DuoLabel, entries, type Entry } from "@/components/openweights/duo";
-import { processors, ranked, sdModels, sdTwins, type MtkCell, type MtkModel } from "@/lib/prefill-decode-mtk";
+import { failed, processors, rankedValid, sdModels, sdTwins, warmOf, type MtkCell, type MtkModel } from "@/lib/prefill-decode-mtk";
 
 type Show = "time" | "rates";
 
 const key = (e: { m: MtkModel; d: string }) => `${e.m.name}${e.m.quant}${e.d}`;
 const slow = (c: MtkCell) => c.stalls > 0;
 const warm = (c: MtkCell) => c.gate !== "passed";
+// A grid where some, not all, pairings started warm marks those with a dagger; when every pairing (or none)
+// did, one line under the heading says so instead of a mark on every cell (owner review, 2026-11-22).
+const partlyWarm = (m: MtkModel) => warmOf(m).warm > 0 && warmOf(m).warm < warmOf(m).of;
+const ORANGE = "#d9480f";
 // Why a pairing has no cell: on the tablet, memory (its NPU copy refused, or no room beside it); on the
 // S24, a parity run that ran only the tablet's pairings on purpose (Codex, final check).
 const missing = (m: MtkModel) => (m.npuExport.startsWith("Hexagon") ? "not run, to match the tablet" : m.fits === 4 ? "refused by memory guard" : "did not fit in memory");
@@ -44,7 +48,7 @@ function Picker<T extends string>({ title, value, set, options }: { title: strin
   );
 }
 
-const Mark = ({ c, fastest }: { c: MtkCell; fastest: boolean }) => (
+const Mark = ({ c, fastest, daggers }: { c: MtkCell; fastest: boolean; daggers: boolean }) => (
   <>
     {slow(c) && (
       <>
@@ -52,7 +56,7 @@ const Mark = ({ c, fastest }: { c: MtkCell; fastest: boolean }) => (
         <span className="sr-only">, {c.stalls} CPU decode steps over half a second</span>
       </>
     )}
-    {warm(c) && (
+    {daggers && warm(c) && (
       <>
         <span aria-hidden className={fastest ? "" : "text-ink-soft"}>
           †
@@ -78,11 +82,14 @@ function Grid({
   whole?: boolean;
   extra?: boolean;
   caption: string;
-  children: (c: MtkCell, fastest: boolean) => React.ReactNode;
+  children: (c: MtkCell, fastest: boolean, daggers: boolean) => React.ReactNode;
 }) {
-  const r = ranked(m);
+  // Shaded and marked fastest among the pairings whose output held; a failed one stays unshaded.
+  const r = rankedValid(m);
   const top = r[0].cell.seconds;
   const low = r.at(-1)!.cell.seconds;
+  const w = warmOf(m);
+  const daggers = partlyWarm(m);
   return (
     <div className="min-w-0">
       <h3 className="display text-xl">
@@ -94,6 +101,11 @@ function Grid({
         {whole && `; its whole run, beside no ${DEVICE.sd} run (the ${DEVICE.sd} read a subset)`}
         {extra && "; an earlier run on another unit, replaced in the comparison by the full-turn run, not compared"}
       </p>
+      {w.warm > 0 && (
+        <p className="text-sm text-ink-soft">
+          {w.warm === w.of ? "Every pairing started warm." : `${w.warm} of ${w.of} pairings started warm (†).`}
+        </p>
+      )}
       <Scroll label={`${m.name} ${m.quant} on the ${DEVICE[d]}: ${caption}`}>
         <table className="w-full min-w-[19rem] table-fixed border-separate border-spacing-1 text-sm tabular-nums">
           <thead>
@@ -123,15 +135,21 @@ function Grid({
                         {missing(m)}
                       </td>
                     );
-                  const fastest = c.seconds === top;
-                  const t = low === top ? 1 : (low - c.seconds) / (low - top);
+                  const bad = failed(m, c);
+                  const fastest = !bad && c.seconds === top;
+                  const t = low === top ? 1 : Math.max(0, Math.min(1, (low - c.seconds) / (low - top)));
                   return (
                     <td
                       key={j}
-                      className={`relative rounded-md px-2 py-2 align-top ${fastest ? "bg-blue text-white" : ""}`}
-                      style={fastest ? undefined : { backgroundColor: `color-mix(in srgb, var(--color-blue) ${Math.round(5 + 22 * t)}%, white)` }}
+                      className={`relative rounded-md px-2 py-2 align-top ${fastest ? "bg-blue text-white" : bad ? "border-2" : ""}`}
+                      style={fastest ? undefined : bad ? { borderColor: ORANGE } : { backgroundColor: `color-mix(in srgb, var(--color-blue) ${Math.round(5 + 22 * t)}%, white)` }}
                     >
-                      {children(c, fastest)}
+                      {children(c, fastest, daggers)}
+                      {bad && (
+                        <span className="block text-xs font-medium" style={{ color: ORANGE }}>
+                          output failed
+                        </span>
+                      )}
                     </td>
                   );
                 })}
@@ -145,19 +163,19 @@ function Grid({
 }
 
 function TimeGrid({ m, d, whole, extra }: { m: MtkModel; d: "mtk" | "sd"; whole?: boolean; extra?: boolean }) {
-  const top = ranked(m)[0].cell.seconds;
+  const top = rankedValid(m)[0].cell.seconds;
   return (
     <Grid m={m} d={d} whole={whole} extra={extra} caption="total time for every pairing">
-      {(c, fastest) => (
+      {(c, fastest, daggers) => (
         <>
           <span aria-hidden className={`absolute right-1.5 top-1 text-[0.72rem] leading-none ${fastest ? "text-white/70" : "text-ink-soft"}`}>
             {c.order}
           </span>
           <span className="sr-only">, ran {ordinal(c.order)}</span>
           <span className="block font-medium">
-            {grouped(c.seconds)} s<Mark c={c} fastest={fastest} />
+            {grouped(c.seconds)} s<Mark c={c} fastest={fastest} daggers={daggers} />
           </span>
-          <span className={`block text-xs ${fastest ? "text-white/85" : "text-ink-soft"}`}>{fastest ? "fastest" : slower(c.seconds, top)}</span>
+          {!failed(m, c) && <span className={`block text-xs ${fastest ? "text-white/85" : "text-ink-soft"}`}>{fastest ? "fastest" : slower(c.seconds, top)}</span>}
         </>
       )}
     </Grid>
@@ -167,7 +185,7 @@ function TimeGrid({ m, d, whole, extra }: { m: MtkModel; d: "mtk" | "sd"; whole?
 function RateGrid({ m, d, whole, extra }: { m: MtkModel; d: "mtk" | "sd"; whole?: boolean; extra?: boolean }) {
   return (
     <Grid m={m} d={d} whole={whole} extra={extra} caption="prefill and decode rates for every pairing">
-      {(c, fastest) => (
+      {(c, fastest, daggers) => (
         <>
           <span className="block whitespace-nowrap font-medium">
             {grouped(c.prefillTokS)}
@@ -176,7 +194,7 @@ function RateGrid({ m, d, whole, extra }: { m: MtkModel; d: "mtk" | "sd"; whole?
           <span className="block whitespace-nowrap font-medium leading-4">
             {c.decodeTokS.toFixed(1)}
             <span className="sr-only"> tokens per second decode</span>
-            <Mark c={c} fastest={fastest} />
+            <Mark c={c} fastest={fastest} daggers={daggers} />
             {fastest && <span className="sr-only">, fastest pairing in total time</span>}
           </span>
         </>
@@ -229,7 +247,15 @@ export default function DuoViews() {
   // "All" shows every model's two matrices in the page's model order; earlier runs a parity run
   // replaced (extra) are not shown.
   const rows = model === "all" ? entries.filter((e) => !e.extra) : sidesOf(model);
-  const marks = ["*: a CPU decode step over half a second", "†: started after the cooling gate ran out", "Dashed: not run"];
+  // Only the marks these grids use: a key for a mark that never appears is noise. † has no key: the line
+  // above its grid names it, and the Terms define starting warm (repetition pass, 2026-11-22).
+  const ms = rows.map((e) => e.m);
+  const cs = ms.flatMap((m) => m.cells.flat().filter((c): c is MtkCell => c !== null));
+  const marks = [
+    cs.some(slow) && "*: a CPU decode step over half a second",
+    ms.some((m) => m.cells.flat().some((c) => c === null)) && "Dashed: not run",
+    ms.some((m) => m.cells.flat().some((c) => c !== null && failed(m, c))) && "Orange outline: output failed; never counted as fastest",
+  ].filter((x): x is string => Boolean(x));
   return (
     <div>
       <div className="space-y-3">
@@ -251,7 +277,7 @@ export default function DuoViews() {
               ? "Total time for the model's turns, and how much longer than that device's fastest pairing (blue)."
               : "Prefill rate on top, decode rate below, in tokens per second; blue is the fastest pairing in total time."
           }
-          keys={["Rows: prefill, columns: decode", ...(show === "time" ? ["Small number: the order it ran in"] : []), ...marks]}
+          keys={[...(show === "time" ? ["Small number: the order it ran in"] : []), ...marks]}
         />
       </div>
       <div className="mt-8 grid gap-x-12 gap-y-14 md:grid-cols-2">

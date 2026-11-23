@@ -7,7 +7,7 @@
 import { useId, useState } from "react";
 import { link } from "@/components/home/ui";
 import { Note, Scroll, Sub, grouped, label, ordinal, slower, th, thNum } from "@/components/openweights/pd-parts";
-import { pdModels, pdTurns, processors, ranked, type PdCell, type PdModel } from "@/lib/prefill-decode";
+import { npuHard, pdModels, pdTurns, processors, ranked, tied, type PdCell, type PdModel } from "@/lib/prefill-decode";
 
 type Show = "time" | "rates";
 type Form = "matrices" | "tables";
@@ -17,6 +17,13 @@ const cell = (m: PdModel, p: string, d: string) =>
   m.cells[processors.indexOf(p as (typeof processors)[number])][processors.indexOf(d as (typeof processors)[number])];
 const stuck = (c: PdCell) => c.frozenSeconds > 0;
 const elsewhere = (m: PdModel, c: PdCell) => c.phone !== m.phone;
+// The NPU-decode cell a log places under the hard throttle, by its place in the matrix.
+const hardOn = (m: PdModel, c: PdCell) => {
+  const i = m.cells.findIndex((row) => row.includes(c));
+  return i < 0 ? undefined : npuHard(m, processors[i], processors[m.cells[i].indexOf(c)]);
+};
+// How much longer than the fastest, or a tie when one run cannot tell the two apart.
+const behind = (m: PdModel, c: PdCell, top: number) => `${slower(c.seconds, top)}${tied(m, c) ? ", tie" : ""}`;
 
 // Each model's fastest and slowest compared pairing, for the shading.
 const bounds = (m: PdModel) => {
@@ -132,6 +139,13 @@ const Star = ({ what }: { what: string }) => (
   </>
 );
 
+const Dagger = ({ turns }: { turns: number }) => (
+  <>
+    <span aria-hidden>†</span>
+    <span className="sr-only">, the hard throttle on during {turns} of its NPU-decode turns</span>
+  </>
+);
+
 function TimeGrid({ m }: { m: PdModel }) {
   const { top } = bounds(m);
   return (
@@ -141,9 +155,10 @@ function TimeGrid({ m }: { m: PdModel }) {
           <Corner m={m} c={c} fastest={fastest} />
           <span className={`block ${c.coolStart ? "" : "font-medium"}`}>
             {grouped(c.seconds)} s{stuck(c) && <Star what={`including ${Math.round(c.frozenSeconds)} s with decode stuck`} />}
+            {hardOn(m, c) && <Dagger turns={hardOn(m, c)!.turns} />}
           </span>
           {!c.coolStart && (
-            <span className={`block text-xs ${fastest ? "text-white/85" : "text-ink-soft"}`}>{fastest ? "fastest" : slower(c.seconds, top)}</span>
+            <span className={`block text-xs ${fastest ? "text-white/85" : "text-ink-soft"}`}>{fastest ? "fastest" : behind(m, c, top)}</span>
           )}
         </>
       )}
@@ -170,6 +185,7 @@ function RateGrid({ m }: { m: PdModel }) {
             {c.decodeTokS.toFixed(1)}
             <span className="sr-only"> tokens per second decode</span>
             {stuck(c) && <Star what="including the time decode was stuck" />}
+            {hardOn(m, c) && <Dagger turns={hardOn(m, c)!.turns} />}
             {fastest && <span className="sr-only">, fastest pairing in total time</span>}
           </span>
         </>
@@ -220,6 +236,7 @@ function TimeTable() {
                       <td key={`${p}${d}`} className={`py-3 pr-4 text-right ${j === 0 ? "pl-6" : ""} ${fastest ? "font-medium text-blue-deep" : ""}`}>
                         <span className="block whitespace-nowrap">
                           {grouped(c.seconds)} s{stuck(c) && <Star what={`including ${Math.round(c.frozenSeconds)} s with decode stuck`} />}
+                          {hardOn(m, c) && <Dagger turns={hardOn(m, c)!.turns} />}
                           {elsewhere(m, c) && (
                             <>
                               <sup aria-hidden className="ml-0.5 text-[0.72rem] font-normal text-ink-soft">
@@ -230,7 +247,7 @@ function TimeTable() {
                           )}
                         </span>
                         <span className="block text-xs font-normal text-ink-soft">
-                          {c.coolStart ? "started cool" : fastest ? "fastest" : slower(c.seconds, top)}
+                          {c.coolStart ? "started cool" : fastest ? "fastest" : behind(m, c, top)}
                         </span>
                       </td>
                     );
@@ -346,10 +363,11 @@ const npuRows = pdModels.map((m) => {
 const besideGpu = npuRows.filter((x) => x.decode === "GPU");
 const cpuSpread = Math.max(...pdModels.map((m) => spread(m.cells[0].filter((c) => !c.coolStart).map((c) => c.prefillTokS))));
 const cooler = besideGpu.flatMap((x) => x.cooler);
-const PrefillVaries = () =>
+export const PrefillVaries = () =>
   besideGpu.length > 0 ? (
     <Note>
-      Prefill rates differ between pairings. NPU prefill was fastest beside GPU decode on{" "}
+      A processor&apos;s prefill rate differed between its three pairings (each pairing&apos;s rate is under Every pairing, Show &ldquo;Prefill and decode
+      rates&rdquo;). NPU prefill was fastest beside GPU decode on{" "}
       {besideGpu.length === pdModels.length ? `all ${pdModels.length}` : `${besideGpu.length} of ${pdModels.length}`} models, by up to{" "}
       {Math.round(100 * Math.max(...besideGpu.map((x) => x.gain)))}% over its slowest pairing
       {cooler.every((x) => x > 0) &&
@@ -366,6 +384,11 @@ export default function PairingViews() {
   const pooled = show === "rates" && form === "tables";
 
   const letter = other && "Letter: run on another phone";
+  const hard = pdModels.some((m) => m.cells.flat().some((c) => hardOn(m, c))) && (
+    <>
+      †: the <a href="#tilt" className={link}>hard throttle</a> was on during some of its NPU-decode turns
+    </>
+  );
   const axes = ["Rows: prefill", "Columns: decode"];
   const legend = {
     "time:matrices": (
@@ -378,10 +401,12 @@ export default function PairingViews() {
             Fastest; darker is faster
           </>,
           "Small number: order it ran in",
+          "Tie: within 1% of the fastest",
           letter,
           <>
             *: <Stuck>CPU decode got stuck</Stuck>
           </>,
+          hard,
           cool && "Dashed: started cool, not compared",
         ]}
       />
@@ -393,6 +418,7 @@ export default function PairingViews() {
           <>
             *: <Stuck>CPU decode got stuck</Stuck>
           </>,
+          hard,
           letter,
         ]}
       />
@@ -410,6 +436,7 @@ export default function PairingViews() {
           <>
             *: includes time <Stuck>CPU decode was stuck</Stuck>
           </>,
+          hard,
         ]}
       />
     ),
@@ -454,7 +481,6 @@ export default function PairingViews() {
         ) : (
           <RateTables />
         )}
-        {show === "rates" && form === "matrices" && <PrefillVaries />}
         {pooled && (
           <Note>
             Prefill and decode are total tokens over total time, so decode keeps any stuck time. Time to first token is the median turn. The matrices show

@@ -1,26 +1,17 @@
 // The KV-cache post's explainer: what the cache holds, how big it gets, and why its size sets the speed, drawn and
-// worked through for one model the post measured. The numbers are Llama 3.2 1B's shape (its config.json: 16 layers,
-// 8 key-value heads, 64 numbers per head) and ExecuTorch 1.5.1's caches: 32-bit by default, 16-bit in the GPU's
-// 16-bit mode, and the 8-bit cache, which keeps one byte per number plus a 32-bit scale and an 8-bit zero point for
-// each token, head and layer, for keys and values alike (examples/models/llama/source_transformation/custom_kv_cache.py).
+// worked through for one model the post measured. The numbers are Llama 3.2 1B's shape and ExecuTorch 1.5.1's caches
+// (lib/kv-cache.ts: 32-bit by default, 16-bit in the GPU's 16-bit mode, and the 8-bit cache with its scales and
+// offsets). Sizes are in decimal units, 1 GB = 1,000 MB, as in every chart on the page.
 
 import { ChartCard } from "@/components/research/Compare";
 import { to } from "@/components/research/KvFigures";
+import { cacheBytes, int8Extra, llama, perToken } from "@/lib/kv-cache";
 
-const LAYERS = 16;
-const HEADS = 8;
-const DIM = 64;
-// Numbers kept per token: a key and a value for every layer and head.
-const PER_TOKEN = 2 * LAYERS * HEADS * DIM;
-const BYTES = {
-  "32-bit": PER_TOKEN * 4,
-  "16-bit": PER_TOKEN * 2,
-  "8-bit": PER_TOKEN + 2 * LAYERS * HEADS * (4 + 1),
-} as const;
+const BYTES = cacheBytes;
+const PER_TOKEN = perToken;
 type Kind = keyof typeof BYTES;
-const MiB = 1024 * 1024;
-const mb = (b: number) => `${Math.round(b / MiB).toLocaleString("en-US")} MB`;
-const gbs = (b: number) => `${(b / 1024 / MiB).toFixed(b < 1024 * MiB ? 2 : 1)} GB`;
+const mb = (b: number) => `${Math.round(b / 1e6).toLocaleString("en-US")} MB`;
+const gbs = (b: number) => `${(b / 1e9).toFixed(b < 1e9 ? 2 : 1)} GB`;
 const grey = "#c3c8d0";
 
 // The cache as a staircase of steps, from an empty cache: the first step reads only the start-of-text token and
@@ -108,6 +99,10 @@ export function KvExplainer() {
       <ul className="grid gap-3 lg:grid-cols-3">
         <li className="flex flex-col rounded-xl border border-rule bg-white px-4 py-4">
           <p className="text-base font-medium leading-6">What the cache keeps</p>
+          <p className="mt-1 text-sm leading-5 text-ink-soft">
+            For every token (a word or part of one), the model keeps a key, which lets later tokens find it, and a value, what they take from it.
+            Looking back over them is called attention.
+          </p>
           <div className="mt-3">
             <CacheMatrix />
           </div>
@@ -131,8 +126,7 @@ export function KvExplainer() {
             </li>
           </ul>
           <p className="mt-2 text-sm leading-5 text-ink-soft">
-            The cache grows by one token a step, and every step reads all of it. In a chat, the whole prompt takes the start token&apos;s place, read in at
-            once.
+            In a chat, the whole prompt takes the start token&apos;s place, read in at once.
           </p>
         </li>
         <li className="flex flex-col rounded-xl border border-rule bg-white px-4 py-4">
@@ -143,9 +137,9 @@ export function KvExplainer() {
             <Factors
               items={[
                 { n: "2", what: "a key and a value" },
-                { op: "×", n: String(LAYERS), what: "layers" },
-                { op: "×", n: String(HEADS), what: "heads in each layer" },
-                { op: "×", n: String(DIM), what: "numbers in each key or value" },
+                { op: "×", n: String(llama.layers), what: "layers" },
+                { op: "×", n: String(llama.kvHeads), what: "key-value heads in each layer" },
+                { op: "×", n: String(llama.dim), what: "numbers in each key or value" },
                 { op: "=", n: PER_TOKEN.toLocaleString("en-US"), what: "numbers per token", on: true },
               ]}
             />
@@ -165,8 +159,8 @@ export function KvExplainer() {
             <Meter max={sizes[0].b} rows={sizes.map(({ k, b }) => ({ label: k === "32-bit" ? "32-bit" : k === "16-bit" ? "16-bit (GPU)" : "8-bit (CPU)", value: b, shown: gbs(b), on: k === "8-bit" }))} />
           </div>
           <p className="mt-3 text-sm leading-5 text-ink-soft">
-            16 bits halves it. 8 bits is one byte a number, plus a scale and an offset per head, about{" "}
-            {Math.round((100 * (BYTES["8-bit"] - PER_TOKEN)) / PER_TOKEN)}% extra. Here 1 GB is 1,024 MB.
+            16 bits halves it. 8 bits is one byte a number, plus a scale and an offset for each token and head, about {Math.round(100 * int8Extra)}%
+            extra. Here 1 GB is 1,000 MB, as everywhere on this page.
           </p>
         </li>
         <li className="flex flex-col rounded-xl border border-rule bg-white px-4 py-4">
@@ -178,13 +172,13 @@ export function KvExplainer() {
                 <p className="text-xs leading-5">{d.toLocaleString("en-US")} tokens in</p>
                 <Meter
                   max={BYTES["32-bit"] * depths.at(-1)!}
-                  rows={(["32-bit", "8-bit"] as Kind[]).map((k) => ({ label: k, value: BYTES[k] * d, shown: d * BYTES[k] < 1024 * MiB ? mb(d * BYTES[k]) : gbs(d * BYTES[k]), on: k === "8-bit" }))}
+                  rows={(["32-bit", "8-bit"] as Kind[]).map((k) => ({ label: k, value: BYTES[k] * d, shown: d * BYTES[k] < 1e9 ? mb(d * BYTES[k]) : gbs(d * BYTES[k]), on: k === "8-bit" }))}
                 />
               </div>
             ))}
           </div>
           <p className="mt-3 text-sm leading-5 text-ink-soft">
-            Every new token reads the whole cache so far. The deeper the conversation, the more it reads, and the more a smaller cache saves.
+            The deeper the conversation, the more each new token reads, and the more a smaller cache saves.
           </p>
         </li>
       </ul>

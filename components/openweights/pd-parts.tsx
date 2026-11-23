@@ -39,14 +39,17 @@ export const Sub = ({ children }: { children: React.ReactNode }) => <h3 classNam
 
 // A table that scrolls sideways on narrow screens, focusable so the keyboard can scroll it. Relative, so
 // the screen-reader-only labels inside (absolutely positioned) stay in the scroll box instead of
-// widening the page.
+// widening the page. A shadow shows on whichever side has more to see (.scroll-cue in globals.css).
 export const Scroll = ({ label: l, children }: { label: string; children: React.ReactNode }) => (
   <div
     role="region"
     aria-label={`${l}, scrolls sideways on small screens`}
     tabIndex={0}
-    className="relative mt-4 overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue"
+    className="scroll-cue relative mt-4 overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue"
   >
     {children}
   </div>
 );
+
+// Said above a table that is wider than a phone, where the shadow alone is easy to miss.
+export const SwipeHint = () => <p className="mt-4 text-xs text-ink-soft sm:hidden">Swipe the table sideways for more columns.</p>;

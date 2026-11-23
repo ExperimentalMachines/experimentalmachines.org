@@ -243,9 +243,10 @@ function MapPanel({ p, id }: { p: Placement; id: string }) {
   );
 }
 
-// Who decides what, shown rather than told: three states side by side, then how the app picks its count and
-// the two reasons behind its design.
-export function ThreadChoice({ panels, rules, notes }: { panels: Placement[]; rules: { when: string; write: string; read: string }[]; notes: [string, string][] }) {
+// Who decides what, shown rather than told: three states side by side, then how the app picks its count (when
+// `rules` is given) and the reasons behind its design. Without rules the notes take the full width, which is how
+// the decode-stall explainer uses it; the rules then live under that post's Every number.
+export function ThreadChoice({ panels, rules = [], notes }: { panels: Placement[]; rules?: { when: string; write: string; read: string }[]; notes: [string, string][] }) {
   return (
     <ChartCard>
       <p className="flex flex-wrap gap-x-6 gap-y-1.5 text-sm">
@@ -278,7 +279,8 @@ export function ThreadChoice({ panels, rules, notes }: { panels: Placement[]; ru
           <MapPanel key={p.title} p={p} id={`threadmap-hatch-${i}`} />
         ))}
       </div>
-      <div className="mt-6 grid gap-6 border-t border-rule pt-5 md:grid-cols-2">
+      <div className={`mt-6 grid gap-6 border-t border-rule pt-5 ${rules.length ? "md:grid-cols-2" : ""}`}>
+        {rules.length > 0 && (
         <div>
           <p className="text-sm font-medium">How many threads the app picks</p>
           <table className="mt-3 w-full text-sm">
@@ -302,7 +304,8 @@ export function ThreadChoice({ panels, rules, notes }: { panels: Placement[]; ru
             </tbody>
           </table>
         </div>
-        <div className="space-y-3 text-sm leading-6">
+        )}
+        <div className={`text-sm leading-6 ${rules.length ? "space-y-3" : "grid gap-3 md:grid-cols-2 md:gap-x-8"}`}>
           {notes.map(([k, v]) => (
             <p key={k}>
               <span className="font-medium">{k}</span> <span className="text-ink-soft">{v}</span>

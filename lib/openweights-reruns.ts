@@ -50,6 +50,17 @@ export const rerunsCaps: {
   { phone: "Tensor G5", window: "4k", gsm8k_640: "17/30", ifeval_640: "6/30", gsm8k_2048: "23/30", ifeval_2048: "21/30" },
 ];
 
+// At the suite's 640-token cap, the 2.6B replies that hit the cap, Dimensity
+// 9500s, 2k: 16 of 30 GSM8K and 26 of 30 IFEval (the window matrix note,
+// docs/research/executorch-window-matrix.md; the window page). Their sum is that
+// cell's capped 42/90 in lib/openweights-window.ts; BFCL's 30 never reached their
+// own cap there. Of the 42, 37 (12 GSM8K, 25 IFEval) still had their thinking
+// block open when cut; in the other 5 the block had closed and the cap cut the
+// answer (gsm8k-457, -808, -1097, -1193 and ifeval-3126; gsm8k-457 passed), from
+// results/LFM2.5-2.6B-8da4w-2k.bench.graded.json (content with "<think>" and no
+// "</think>", generated_tokens 639).
+export const rerunsCut640 = { phone: "D9500s" as RerunsPhoneId, window: "2k", n: 30, gsm8k: 16, ifeval: 26, openThink: 37 };
+
 // How the 60 GSM8K and IFEval replies of each 2048-cap cell ended: finished,
 // cut by the window (edge) or cut by the reply cap.
 export const rerunsCuts: { phone: RerunsPhoneId; window: string; n: number; finished: number; edge: number; cap: number }[] = [
@@ -104,7 +115,11 @@ export const rerunsLengths: Record<"2k" | "32k", [number, number, string, string
 
 // Same file, same prompts, same phone, run twice: replies byte-identical
 // (raw stream and shown text over n prompts, parsed calls over nbfcl BFCL
-// prompts) and each set's grade in the first and the second run.
+// prompts) and each set's grade in the first and the second run. `added` marks
+// the two repeats these reruns added (the note: "same-file repeats for the 2.6B
+// and for one cloud phone"); the other three were in the window study's design.
+// The 2.6B's 29 identical shown texts are all BFCL replies whose content is
+// empty besides the call (repeat-LFM2.5-2.6B-8da4w-2k.bench.graded.json).
 type Grades = { gsm8k: number; ifeval: number; bfcl: number };
 export const rerunsControls: {
   model: string;
@@ -117,22 +132,62 @@ export const rerunsControls: {
   n: number;
   first: Grades;
   second: Grades;
+  added?: boolean;
 }[] = [
   { model: "LFM2.5-1.2B", window: "16k", phone: "D9500s", raw: 13, content: 20, calls: 23, nbfcl: 30, n: 90, first: { gsm8k: 13, ifeval: 20, bfcl: 27 }, second: { gsm8k: 14, ifeval: 16, bfcl: 28 } },
   { model: "LFM2.5-1.2B", window: "32k", phone: "D9500s", raw: 15, content: 18, calls: 25, nbfcl: 30, n: 90, first: { gsm8k: 12, ifeval: 18, bfcl: 27 }, second: { gsm8k: 12, ifeval: 15, bfcl: 27 } },
-  { model: "LFM2.5-2.6B", window: "2k", phone: "D9500s", raw: 0, content: 29, calls: 24, nbfcl: 30, n: 90, first: { gsm8k: 15, ifeval: 4, bfcl: 24 }, second: { gsm8k: 13, ifeval: 6, bfcl: 24 } },
+  { model: "LFM2.5-2.6B", window: "2k", phone: "D9500s", raw: 0, content: 29, calls: 24, nbfcl: 30, n: 90, first: { gsm8k: 15, ifeval: 4, bfcl: 24 }, second: { gsm8k: 13, ifeval: 6, bfcl: 24 }, added: true },
   { model: "Qwen3-1.7B", window: "2k", phone: "D9500s", raw: 31, content: 31, calls: 30, nbfcl: 30, n: 90, first: { gsm8k: 20, ifeval: 15, bfcl: 24 }, second: { gsm8k: 17, ifeval: 18, bfcl: 24 } },
-  { model: "LFM2.5-1.2B", window: "4k", phone: "Exynos 2400", raw: 7, content: 11, calls: 23, nbfcl: 30, n: 90, first: { gsm8k: 13, ifeval: 17, bfcl: 26 }, second: { gsm8k: 15, ifeval: 21, bfcl: 27 } },
+  { model: "LFM2.5-1.2B", window: "4k", phone: "Exynos 2400", raw: 7, content: 11, calls: 23, nbfcl: 30, n: 90, first: { gsm8k: 13, ifeval: 17, bfcl: 26 }, second: { gsm8k: 15, ifeval: 21, bfcl: 27 }, added: true },
 ];
 
-// Qwen3-1.7B at 32k: resident memory after load in MB, prompts completed of
-// 90, and what the log says stopped it.
-export const rerunsKills: { phone: RerunsPhoneId; device: string; ram: number; prompts: number; rss: number; cause: string }[] = [
-  { phone: "D9500s", device: "POCO X8 Pro Max", ram: 12, prompts: 6, rss: 6188, cause: "MIUI ActivityManager, 6 GB PSS threshold (rerun: 7 prompts, 8.65 GB)" },
-  { phone: "8 Elite", device: "Galaxy S25 Ultra", ram: 12, prompts: 12, rss: 6127, cause: "Samsung Heimdall, 6 GB threshold (8.67 GB used)" },
-  { phone: "Exynos 2400", device: "Galaxy S24+", ram: 12, prompts: 7, rss: 6396, cause: "Samsung Heimdall, 6 GB threshold" },
-  { phone: "Tensor G5", device: "Pixel 10 Pro XL", ram: 16, prompts: 90, rss: 8499, cause: "finished all 90" },
+// The guards' own log lines, both in kilobytes against a threshold of exactly
+// 6 x 1024 x 1024 kB, so both are read in the unit where that threshold is 6 GB.
+// (This page once printed 8.65 and 8.67 GB, reading kB as millionths of a GB,
+// which put each usage and its threshold in different units.)
+// MIUI on the POCO, results/qwen3-32k-poco-rerun/kill.log: "used too many pss
+// resource,pss used:8653468kb,pss threshold:6291456kb" (8.25 GB).
+export const miuiLog = { usedKb: 8653468, thresholdKb: 6291456 };
+// Samsung's Heimdall on the Galaxy S24+, results/exynos-bench-executorch-
+// Qwen3-1.7B-8da4w-32k-gsm8k+bfcl.logcat: "Trigger Global kill before GC.
+// (Usage=8674136KB Threshold=6291456KB SCAN_VERSION=1)" (8.27 GB; the two S24+
+// logcats hold ten such lines, 8673980 to 8675948 KB, all 8.27). No S25 Ultra
+// logcat for this run is in the results folder; the window study's note says
+// Heimdall stopped it too.
+export const heimdallLog = { usedKb: 8674136, thresholdKb: 6291456 };
+const inThresholdGb = (kb: number) => kb / 1024 / 1024;
+
+// Qwen3-1.7B at 32k: resident memory after load in MB (the runner's VmRSS),
+// prompts completed of 90, which memory guard stopped it, and the guard's own
+// usage figure when it did, in the threshold's units (null where no log is in the
+// results: the S25 Ultra, whose guard is named from the note, `fromNote`). The
+// POCO's original run, the one charted, ended after 6 prompts with no log; its
+// rerun with a log ended after 7 (logPrompts).
+export const rerunsKills: {
+  phone: RerunsPhoneId;
+  device: string;
+  ram: number;
+  prompts: number;
+  rss: number;
+  guard: string | null;
+  usedGb: number | null;
+  logPrompts?: number;
+  fromNote?: boolean;
+}[] = [
+  { phone: "D9500s", device: "POCO X8 Pro Max", ram: 12, prompts: 6, rss: 6188, guard: "MIUI ActivityManager", usedGb: inThresholdGb(miuiLog.usedKb), logPrompts: 7 },
+  { phone: "8 Elite", device: "Galaxy S25 Ultra", ram: 12, prompts: 12, rss: 6127, guard: "Samsung Heimdall", usedGb: null, fromNote: true },
+  { phone: "Exynos 2400", device: "Galaxy S24+", ram: 12, prompts: 7, rss: 6396, guard: "Samsung Heimdall", usedGb: inThresholdGb(heimdallLog.usedKb) },
+  { phone: "Tensor G5", device: "Pixel 10 Pro XL", ram: 16, prompts: 90, rss: 8499, guard: null, usedGb: null },
 ];
+
+// The threshold both guards logged, in GB.
+export const guardThresholdGb = inThresholdGb(miuiLog.thresholdKb);
+
+// What the Qwen3 32k export holds at load: its file, 1348 MB (lib/openweights-window.ts,
+// windowCells), and its KV cache, 224 KB per token (qwenKvKbPerToken there; the
+// note) for 32,768 tokens, in the runner's MB (KB / 1024) like the RSS figures.
+export const qwen32k = { fileMb: 1348, kvKbPerToken: 224, tokens: 32768 };
+export const qwen32kKvMb = (qwen32k.kvKbPerToken * qwen32k.tokens) / 1024;
 
 // Each rerun (b) beside the earlier run of the same cell (a): medians of
 // prefill ms (ttft), ms per output token (tpot), prefill and decode tok/s, and
@@ -155,3 +210,22 @@ export const rerunsTiming: { kind: "cap" | "repeat"; label: string; phone: Rerun
   { kind: "repeat", label: "LFM2.5-2.6B", phone: "D9500s", window: "2k", a: { name: "first run", ttft: 882, tpot: 60.3, pre: 108, dec: 16.6, rss: "1979", rss_end: "1958" }, b: { name: "second run", ttft: 872, tpot: 59.6, pre: 110, dec: 16.8, rss: "1984", rss_end: "1871" } },
   { kind: "repeat", label: "Qwen3-1.7B", phone: "D9500s", window: "2k", a: { name: "first run", ttft: 532, tpot: 45.1, pre: 174, dec: 22.2, rss: "1758", rss_end: "1833" }, b: { name: "second run", ttft: 532, tpot: 45.7, pre: 174, dec: 21.9, rss: "1766", rss_end: "1900" } },
 ];
+
+// Derived numbers the page and its charts share, computed from the tables above.
+
+// Dimensity 9500s at the 2048 cap: the replies cut, at 2k by the window (prompt
+// plus reply reached 2,047 tokens) and at 32k by the cap (the reply alone reached
+// 2,047), optionally of one set only.
+export const lengthCuts = (w: "2k" | "32k", set?: "gsm8k" | "ifeval") =>
+  rerunsLengths[w].filter(([g, p, s]) => (w === "2k" ? g + p >= 2047 : g >= 2047) && (!set || s === set)).length;
+
+// The largest move in any set's grade between the two runs of one file.
+export const repeatSwing = Math.max(
+  ...rerunsControls.flatMap((r) => (["gsm8k", "ifeval", "bfcl"] as const).map((k) => Math.abs(r.second[k] - r.first[k]))),
+);
+
+// Each same-file repeat's largest change, second run against first, in prompt
+// reading (TTFT) and reply writing (TPOT), as a fraction.
+export const repeatDrift = rerunsTiming
+  .filter((r) => r.kind === "repeat")
+  .map((r) => ({ ...r, drift: [r.b.ttft / r.a.ttft - 1, r.b.tpot / r.a.tpot - 1] }));

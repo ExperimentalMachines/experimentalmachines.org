@@ -271,6 +271,40 @@ export const pdFix = {
   cacheMiss: { tokens: 550, snapdragonS: 119, pocoS: 108 },
 };
 
+// A repeat of one pairing: LFM2.5 2.6B's NPU-only cell on phone B in r10, r11 and r13, in seconds (the
+// figures quoted for the NPU's soft throttle in pdThrottle's comment above; r13's is the matrix's own cell).
+export const pdRepeat = { name: "LFM2.5 2.6B", quant: "Q4_0", prefill: "NPU", decode: "NPU", seconds: [599.8, 601.8, 597.5] };
+
+// The report's other repeats on that unit ("Other cells repeated on that unit", and the r11 row of its
+// reply-length table): Qwen3 1.7B Q8_0's CPU-only cell, 851.8 s in r11 and 845.1 s in r13, and its NPU-only
+// cell, 528.1 s in r11 (first in its order) and 619.2 s in r13 (seventh, NPU decode slowing from the 23rd
+// turn). r13's are the matrix's own cells. Seconds.
+export const pdRepeatQ8 = { name: "Qwen3 1.7B", quant: "Q8_0", cpu: [851.8, 845.1], npu: [528.1, 619.2] };
+
+// The handoff between processors, from the raw turn records (xfer_get_ms + xfer_set_ms) of the matrix's 54
+// split cells (results-r12 to r16 and r18b, each model's matrix run): a cell's median per turn, the most any
+// cell's handoff summed to, and that as the largest share of a cell's time.
+export const pdHandoff = { medianMs: [0.6, 13.8], maxCellS: 0.57, maxSharePct: 0.12 };
+
+// NPU decode under the hard throttle, where a log places it in a compared cell: Qwen3 1.7B Q4_0's three
+// GPU -> NPU turns in the 18:12 hard throttle of 3 November (r16, trig-r16.txt; pdStall.events), and r14's
+// NPU-decode turns with a paused sample in its 10 s log (analysis-r14-heat.md, "turns with a paused sample").
+// The matrix's runs on phones A and B (r12, r13) ran before the logger started; r15 logged no pause.
+// Keep the 2 s entry first: the page's Every number names it.
+export const pdNpuHard = [
+  { name: "Qwen3 1.7B", quant: "Q4_0", prefill: "GPU", decode: "NPU", turns: 3, log: "2 s" },
+  { name: "Llama 3.2 3B", quant: "Q4_0", prefill: "CPU", decode: "NPU", turns: 6, log: "10 s" },
+  { name: "Llama 3.2 3B", quant: "Q4_0", prefill: "GPU", decode: "NPU", turns: 3, log: "10 s" },
+  { name: "Llama 3.2 3B", quant: "Q4_0", prefill: "NPU", decode: "NPU", turns: 7, log: "10 s" },
+  { name: "Qwen3 4B", quant: "Q4_0", prefill: "CPU", decode: "NPU", turns: 2, log: "10 s" },
+  { name: "Qwen3 4B", quant: "Q4_0", prefill: "GPU", decode: "NPU", turns: 15, log: "10 s" },
+  { name: "Qwen3 4B", quant: "Q4_0", prefill: "NPU", decode: "NPU", turns: 15, log: "10 s" },
+];
+
+// Within this share of a model's fastest pairing, a pairing is called level with it: one run each cannot
+// tell them apart (the findings use the same line).
+export const pdTie = 0.01;
+
 export type PdPair = { prefill: Processor; decode: Processor; cell: PdCell };
 
 export const pairs = (m: PdModel): PdPair[] =>
@@ -280,3 +314,13 @@ export const pairs = (m: PdModel): PdPair[] =>
 export const ranked = (m: PdModel) => pairs(m).filter((p) => !p.cell.coolStart).sort((a, b) => a.cell.seconds - b.cell.seconds);
 
 export const name = (p: { prefill: string; decode: string }) => `${p.prefill} → ${p.decode}`;
+
+// A compared pairing other than the fastest that is within pdTie of it: a tie, too close to call.
+export const tied = (m: PdModel, c: PdCell) => {
+  const top = ranked(m)[0].cell;
+  return !c.coolStart && c !== top && c.seconds / top.seconds < 1 + pdTie;
+};
+
+// The compared cell a log places under the hard throttle during NPU decode, if any.
+export const npuHard = (m: PdModel, prefill: string, decode: string) =>
+  pdNpuHard.find((h) => h.name === m.name && h.quant === m.quant && h.prefill === prefill && h.decode === decode);

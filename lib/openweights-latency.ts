@@ -115,3 +115,61 @@ export const latencyModels: LatencyModel[] = [
     ],
   },
 ];
+
+// Median prompt length in tokens per model and runtime (prompt_tokens in the openweights repository's
+// tools/eval/results reports). The prompts are the same text on both runtimes, and each count is the same on
+// every chip to within a token (SmolLM3's llama.cpp runs on the D9500s and 8 Gen 3 came to 56). On ExecuTorch,
+// Llama 3.2 and SmolLM3 came to more tokens for the same questions; the reports don't record why.
+export const latencyPromptTokens: { name: string; llama: number; et: number }[] = [
+  { name: "Gemma 3 1B", llama: 68, et: 70 },
+  { name: "LFM2.5 1.2B", llama: 94, et: 92 },
+  { name: "Qwen3 1.7B", llama: 92, et: 96 },
+  { name: "Llama 3.2 3B", llama: 88, et: 118 },
+  { name: "SmolLM3 3B", llama: 57, et: 152 },
+];
+
+// The one model whose llama.cpp file is 8-bit (Q8_0). Every other llama.cpp file is Q4_K_M, and every ExecuTorch
+// file has 4-bit weights.
+export const latencyEightBit = "Qwen3 1.7B";
+
+// Every pass rate in the benchmark matrix (latencyLinks.matrix) for the models and chips on this page: prompts
+// passed out of 30 per chip, in latencyChips order (the matrix's D9400 column is the Dimensity 9500s). Gemma 3 has
+// no BFCL row, having no tool syntax.
+export const latencyPassRates: { name: string; test: "GSM8K" | "IFEval" | "BFCL"; llama: number[]; et: number[] }[] = [
+  { name: "Gemma 3 1B", test: "GSM8K", llama: [14, 12, 12, 14, 14], et: [0, 0, 2, 0, 1] },
+  { name: "LFM2.5 1.2B", test: "GSM8K", llama: [19, 20, 20, 19, 20], et: [13, 15, 12, 14, 11] },
+  { name: "Llama 3.2 3B", test: "GSM8K", llama: [26, 27, 27, 26, 26], et: [24, 24, 23, 23, 23] },
+  { name: "Qwen3 1.7B", test: "GSM8K", llama: [22, 24, 24, 22, 22], et: [18, 19, 19, 22, 18] },
+  { name: "SmolLM3 3B", test: "GSM8K", llama: [24, 25, 25, 24, 24], et: [24, 23, 26, 22, 21] },
+  { name: "Gemma 3 1B", test: "IFEval", llama: [12, 12, 11, 14, 13], et: [8, 7, 7, 9, 9] },
+  { name: "LFM2.5 1.2B", test: "IFEval", llama: [21, 23, 23, 21, 20], et: [15, 17, 16, 15, 15] },
+  { name: "Llama 3.2 3B", test: "IFEval", llama: [15, 19, 19, 15, 17], et: [19, 18, 19, 16, 14] },
+  { name: "Qwen3 1.7B", test: "IFEval", llama: [13, 15, 15, 17, 16], et: [10, 13, 11, 10, 11] },
+  { name: "SmolLM3 3B", test: "IFEval", llama: [16, 18, 18, 16, 16], et: [17, 14, 14, 14, 18] },
+  { name: "LFM2.5 1.2B", test: "BFCL", llama: [26, 26, 26, 26, 26], et: [24, 23, 22, 22, 21] },
+  { name: "Llama 3.2 3B", test: "BFCL", llama: [23, 23, 23, 23, 23], et: [19, 21, 20, 18, 20] },
+  { name: "Qwen3 1.7B", test: "BFCL", llama: [28, 28, 28, 28, 28], et: [24, 25, 25, 25, 25] },
+  { name: "SmolLM3 3B", test: "BFCL", llama: [0, 0, 0, 0, 0], et: [22, 26, 23, 27, 23] },
+];
+
+// Pass rates out of 30 from the benchmark matrix (latencyLinks.matrix), per chip in latencyChips order (the
+// matrix's D9400 column is the Dimensity 9500s). The two setups that answered worst: Gemma 3 on GSM8K maths, and
+// SmolLM3 on BFCL function calls.
+export const latencyQuality = {
+  of: 30,
+  gemmaMaths: { llama: [14, 12, 12, 14, 14], et: [0, 0, 2, 0, 1] },
+  smolCalls: { llama: [0, 0, 0, 0, 0], et: [22, 26, 23, 27, 23] },
+};
+
+// Five same-file repeats, on 7 September 2026, from the reruns post (rerunsTiming in lib/openweights-reruns.ts, the
+// "repeat" rows): five ExecuTorch 8da4w files (three models, at different windows) on two phones, each run twice,
+// none of them a llama.cpp file. Median prompt-reading time in ms (ttft), prompt-reading speed in tokens a second
+// (pre) and time per output token in ms (tpot), first run then second. How far a median moved between two runs of
+// the same setup is how close two setups can be before one pass can't tell them apart.
+export const latencyRepeats: { label: string; a: { ttft: number; pre: number; tpot: number }; b: { ttft: number; pre: number; tpot: number } }[] = [
+  { label: "LFM2.5-1.2B, Exynos 2400, 4k", a: { ttft: 460, pre: 195, tpot: 34 }, b: { ttft: 516, pre: 180, tpot: 37.5 } },
+  { label: "LFM2.5-1.2B, D9500s, 16k", a: { ttft: 354, pre: 262, tpot: 25.9 }, b: { ttft: 368, pre: 259, tpot: 26.2 } },
+  { label: "LFM2.5-1.2B, D9500s, 32k", a: { ttft: 366, pre: 257, tpot: 26.3 }, b: { ttft: 392, pre: 237, tpot: 28.8 } },
+  { label: "LFM2.5-2.6B, D9500s, 2k", a: { ttft: 882, pre: 108, tpot: 60.3 }, b: { ttft: 872, pre: 110, tpot: 59.6 } },
+  { label: "Qwen3-1.7B, D9500s, 2k", a: { ttft: 532, pre: 174, tpot: 45.1 }, b: { ttft: 532, pre: 174, tpot: 45.7 } },
+];

@@ -60,7 +60,10 @@ export function Shift({
   unit: string;
 }) {
   const at = (v: number) => `${(v / max) * 100}%`;
-  const grid = "md:grid-cols-[11.5rem_minmax(0,1fr)_7.5rem]";
+  // On a phone each row is the plot and a fixed 7.5rem column for the change, so every row's plot has the same width
+  // and the scale above it holds for all of them; from md up the label gets its own column.
+  const grid = "grid-cols-[minmax(0,1fr)_7.5rem] md:grid-cols-[11.5rem_minmax(0,1fr)_7.5rem]";
+  const [low, high] = [ticks[0], ticks.at(-1)!];
   return (
     <ChartCard>
       <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
@@ -76,6 +79,16 @@ export function Shift({
           {b}
         </span>
       </p>
+      {/* On a phone the plot is too narrow for every tick, so only the two ends of the scale are named. */}
+      <div className={`mt-3 grid gap-x-4 md:hidden ${grid}`}>
+        <div className="relative h-4 text-xs tabular-nums text-ink-soft">
+          <span className="absolute left-0">{low}</span>
+          <span className={`absolute whitespace-nowrap ${high / max > 0.95 ? "-translate-x-full" : "-translate-x-1/2"}`} style={{ left: at(high) }}>
+            {high} {unit}
+          </span>
+        </div>
+        <span />
+      </div>
       <div className={`mt-3 hidden gap-x-5 md:grid ${grid}`}>
         <span />
         <div className="relative h-4 text-xs text-ink-soft">
@@ -96,7 +109,7 @@ export function Shift({
           const hi = Math.max(r.a, r.b);
           const up = r.b >= r.a;
           return (
-            <li key={r.label} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-2.5 md:gap-x-5 ${grid}`}>
+            <li key={r.label} className={`grid items-center gap-x-4 gap-y-1 py-2.5 md:gap-x-5 ${grid}`}>
               {/* On a phone the label takes its own line; the arrow and the change share the next one, as on desktop. */}
               <div className="col-span-2 md:col-span-1">
                 <p className="text-sm leading-5">{r.label}</p>
@@ -121,7 +134,7 @@ export function Shift({
                 <span className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white" style={{ left: at(r.a), borderColor: from }} />
                 <span className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: at(r.b), backgroundColor: color }} />
               </div>
-              <div className="min-w-[6.5rem] text-right md:min-w-0 md:text-left">
+              <div className="text-right md:text-left">
                 <Change text={r.change} tone={tone} />
                 <p className="mt-1 whitespace-nowrap text-sm tabular-nums text-ink-soft md:pl-1.5">{r.values}</p>
               </div>
@@ -143,7 +156,8 @@ export function VerdictGrid({ columns, rows }: { columns: string[]; rows: { labe
     further: { bg: "color-mix(in srgb, #c2410c 12%, white)", fg: "#9a3412", word: "Further" },
     none: { bg: "white", fg: "var(--color-ink-soft)", word: "No clear change" },
   } as const;
-  const signed = (v: number) => (v > 0 ? `+${v.toFixed(1)}%` : `−${(-v).toFixed(1)}%`);
+  // The change in words, so the sign never has to be decoded: "4.7% closer", "9.6% further".
+  const signed = (v: number) => `${Math.abs(v).toFixed(1)}% ${v < 0 ? "closer" : "further"}`;
   // On a phone each model is a heading over its three cells, each cell naming its column; from sm up, one table.
   const grid = "grid grid-cols-3 gap-2 sm:grid-cols-[9rem_repeat(3,minmax(0,1fr))]";
   return (
@@ -162,7 +176,7 @@ export function VerdictGrid({ columns, rows }: { columns: string[]; rows: { labe
               const s = style[c.kind];
               return (
                 <div key={i} className="min-w-0 rounded-lg border border-rule px-2.5 py-2 sm:px-3" style={{ backgroundColor: s.bg }}>
-                  <p className="text-[11px] leading-4 text-ink-soft sm:hidden">{columns[i].replace(" tokens in", "")}</p>
+                  <p className="text-[11px] leading-4 text-ink-soft sm:hidden">{columns[i].replace(" tokens in,", ",")}</p>
                   <p className="text-[13px] font-medium leading-5 sm:text-sm" style={{ color: s.fg }}>
                     {s.word}
                   </p>
@@ -199,6 +213,55 @@ export function Tally({ caption, items }: { caption: string; items: (Omit<ShiftR
   );
 }
 
+
+export type Count = { a: number; b: number; of: number; hf: number } | null;
+
+// Rows of models, columns of points in the text, each cell a count answered with the 32-bit cache and with the smaller
+// one, the change highlighted, and the original model's count under it for scale. A cell with nothing asked says so.
+// Laid out like VerdictGrid: on a phone each model heads its three cells, each naming its column.
+export function CountGrid({ caption, columns, rows, empty }: { caption: string; columns: string[]; rows: { label: string; cells: Count[] }[]; empty: string }) {
+  const grid = "grid grid-cols-3 gap-2 sm:grid-cols-[9rem_repeat(3,minmax(0,1fr))]";
+  return (
+    <ChartCard>
+      <p className="text-sm text-ink-soft">{caption}</p>
+      <div className={`mt-3 hidden text-xs text-ink-soft sm:grid ${grid}`}>
+        <span />
+        {columns.map((c) => (
+          <span key={c}>{c}</span>
+        ))}
+      </div>
+      <div className="mt-3 space-y-4 sm:mt-2 sm:space-y-2">
+        {rows.map((r) => (
+          <div key={r.label} className={grid}>
+            <p className="col-span-3 self-center text-sm font-medium leading-5 sm:col-span-1 sm:font-normal">{r.label}</p>
+            {r.cells.map((c, i) => {
+              const d = c ? c.b - c.a : 0;
+              return (
+                <div key={i} className="min-w-0 rounded-lg border border-rule bg-white px-2.5 py-2 sm:px-3">
+                  <p className="text-[11px] leading-4 text-ink-soft sm:hidden">{columns[i].replace(" tokens in,", ",")}</p>
+                  {c ? (
+                    <>
+                      <p className="mt-0.5">
+                        <Change text={d === 0 ? "same" : `${d > 0 ? "+" : "−"}${Math.abs(d)}`} tone={Math.abs(d) <= 1 ? "neutral" : d > 0 ? "good" : "bad"} small />
+                      </p>
+                      {/* On a phone "of N" takes its own line, so every cell breaks in the same place. */}
+                      <p className="mt-1 text-xs tabular-nums text-ink-soft">
+                        {c.a} → {c.b} <span className="block sm:inline">of {c.of}</span>
+                      </p>
+                      <p className="text-xs tabular-nums text-ink-soft">original {c.hf}</p>
+                    </>
+                  ) : (
+                    <p className="mt-0.5 text-[13px] leading-5 text-ink-soft sm:text-sm">{empty}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </ChartCard>
+  );
+}
 
 export type BarRow = { label: string; value: number; shown: string; detail?: string; tone?: keyof typeof tones };
 

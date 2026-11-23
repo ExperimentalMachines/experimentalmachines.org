@@ -1,5 +1,5 @@
-// Figures for the 4-bit rounding post: simple bars, one panel per model with the file a figure is about in blue; tiles
-// for numbers that did not move; and the explainer's drawings of what each method does to a weight. The visual
+// Figures for the 4-bit rounding post: simple bars, one panel per model with the file a figure is about in blue, and
+// the explainer's drawings of what each method does to a weight. The visual
 // language (colours, pills, chart card) is the KV-cache post's (KvFigures.tsx).
 
 import { ChartCard } from "@/components/research/Compare";
@@ -253,49 +253,12 @@ function AwqStory() {
   );
 }
 
-function BothStory() {
-  return (
-    <div className="grid gap-1 md:grid-cols-[minmax(0,1fr)_6.5rem_minmax(0,1fr)] md:items-stretch">
-      <div className="flex flex-col items-center rounded-lg border border-rule px-3 py-3 text-center">
-        <span className="text-sm font-medium">1. AWQ reshapes</span>
-        <span className="mt-2 flex items-end gap-2">
-          <Box input={10} weight={1.4} />
-          <span className="pb-8 text-ink-soft" aria-hidden>
-            →
-          </span>
-          <Box input={5} weight={2.8} />
-        </span>
-        <span className="mt-1 text-xs leading-4 text-ink-soft">so the weights that meet big inputs cost less to round</span>
-      </div>
-      <Arrow label="then" />
-      <div className="flex flex-col items-center rounded-lg border border-rule px-3 py-3 text-center">
-        <span className="text-sm font-medium">2. GPTQ rounds</span>
-        <span className="mt-2 flex h-[6.25rem] items-center gap-1 text-xs tabular-nums" aria-hidden>
-          {["0", "1", "0"].map((v, k) => (
-            <span key={k} className="flex items-center gap-1">
-              {k > 0 && (
-                <span className="text-[10px]" style={{ color: worse }}>
-                  {k === 1 ? "+0.4→" : "−0.2→"}
-                </span>
-              )}
-              <span className="flex h-8 w-8 items-center justify-center rounded border bg-white" style={{ borderColor: to, color: "#1c2ea8" }}>
-                {v}
-              </span>
-            </span>
-          ))}
-        </span>
-        <span className="mt-1 text-xs leading-4 text-ink-soft">one weight at a time, carrying each error to the next</span>
-      </div>
-    </div>
-  );
-}
-
+// AWQ + GPTQ has no card of its own: it is the two cards above in turn, which the figure's note says in a sentence.
 export function MethodCards() {
   const cards = [
     { name: "RTN: round each weight on its own", art: <RtnStory />, line: "Each 0.4 is nearer 0 than 1, so every weight rounds down and the gap grows: the total ends 1.2 short." },
     { name: "GPTQ: carry each error into the next weight", art: <GptqStory />, line: "Each weight makes up the gap the ones before it left, so the total ends only 0.2 short." },
     { name: "AWQ: give the weights that matter more room", art: <AwqStory />, line: "A weight's rounding error gets multiplied by its input, so a weight that meets a big input matters most. AWQ moves part of that input into the weight (the layer before absorbs the ÷2), so rounding it costs less." },
-    { name: "AWQ + GPTQ: both", art: <BothStory />, line: "Both fixes in turn: AWQ protects the weights that matter most, then GPTQ keeps the totals on track." },
   ];
   return (
     <ChartCard>
@@ -312,14 +275,17 @@ export function MethodCards() {
   );
 }
 
-// What "closer to the original" means: at one position, both models' chances for the next word, side by side.
-export function Closeness() {
+// What "closer to the original" means: at one position, both models' chances for the next token, side by side, and
+// the KL divergence between them, worked out from the drawn chances so a reader has a size to set the results against
+// (range: the lowest and highest long-text divergence of any file in the study, from the page).
+export function Closeness({ range }: { range: [string, string] }) {
   const words = [
     { w: "the", a: 0.46, b: 0.37 },
     { w: "a", a: 0.27, b: 0.34 },
     { w: "his", a: 0.17, b: 0.18 },
     { w: "her", a: 0.1, b: 0.11 },
   ];
+  const toy = words.reduce((s, x) => s + x.a * Math.log(x.a / x.b), 0);
   return (
     <ChartCard>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center">
@@ -353,104 +319,16 @@ export function Closeness() {
           </ul>
         </div>
         <div className="space-y-3 text-sm leading-6">
-          <p>At every word of a text, both models give their chances for the next word.</p>
+          <p>At every token of a text, the original model and the 4-bit file each give their chances for the next token.</p>
           <p>
-            <span className="font-medium">Divergence</span> is how different those chances are: 0 when they match. A file with lower divergence stays{" "}
+            <span className="font-medium">Divergence</span> (the KL divergence) is how different those chances are: 0 when they match. A file with lower divergence stays{" "}
             <span className="font-medium">closer to the original</span>.
           </p>
-          <p className="text-ink-soft">We average it over 768 positions in three books.</p>
+          <p className="text-ink-soft">
+            The two drawn here are {toy.toFixed(2)} apart. Averaged over three books, the files in this study land between {range[0]} and {range[1]}.
+          </p>
         </div>
       </div>
-    </ChartCard>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// What the files were measured on, and how words were chosen: four cards of big numbers and short labels, with the
-// fuller description left to the method section.
-function DataCard({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <li className="flex flex-col rounded-xl border border-rule bg-white px-4 py-4">
-      <p className="text-base font-medium leading-6">{title}</p>
-      <div className="mt-2 space-y-3">{children}</div>
-    </li>
-  );
-}
-
-// A number large, what it counts under it.
-function Facts({ items }: { items: { n: string; what: string }[] }) {
-  return (
-    <div className="flex flex-wrap gap-x-6 gap-y-2">
-      {items.map((f) => (
-        <div key={f.what}>
-          <p className="display text-2xl tabular-nums leading-7">{f.n}</p>
-          <p className="text-xs leading-4 text-ink-soft">{f.what}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-const Tag = ({ children }: { children: React.ReactNode }) => <span className="rounded bg-[#eef0f3] px-1.5 py-0.5 text-xs text-ink-soft">{children}</span>;
-
-export function DataCards({
-  books,
-  positions,
-  needles,
-  questions,
-  examples,
-  replies,
-  calibration,
-}: {
-  books: { title: string; year: string }[];
-  positions: number;
-  needles: number;
-  questions: number;
-  examples: string[];
-  replies: number;
-  calibration: number;
-}) {
-  return (
-    <ChartCard>
-      <ul className="grid gap-3 md:grid-cols-3">
-        <DataCard title="Three old books">
-          <ul className="space-y-0.5 text-sm leading-5">
-            {books.map((b) => (
-              <li key={b.title}>
-                <i>{b.title}</i> <span className="text-xs text-ink-soft">{b.year}</span>
-              </li>
-            ))}
-          </ul>
-          <Facts
-            items={[
-              { n: "7,900", what: "tokens read of each" },
-              { n: String(positions), what: "next words predicted, at two depths" },
-              { n: String(needles), what: "hidden facts to recall" },
-            ]}
-          />
-        </DataCard>
-        <DataCard title="The app's own questions">
-          <ul className="space-y-0.5 text-sm leading-5">
-            {examples.map((q) => (
-              <li key={q}>&ldquo;{q}&rdquo;</li>
-            ))}
-          </ul>
-          <Facts
-            items={[
-              { n: String(questions), what: "questions, with the app's prompt and search tool" },
-              { n: String(replies), what: "full replies to compare" },
-            ]}
-          />
-        </DataCard>
-        <DataCard title="What GPTQ and AWQ learned from">
-          <Facts items={[{ n: String(calibration), what: "short prompts, none from the tests" }]} />
-          <div className="flex flex-wrap gap-1.5">
-            <Tag>in each model&apos;s chat format</Tag>
-            <Tag>half with the app&apos;s prompt</Tag>
-            <Tag>the original&apos;s own replies</Tag>
-          </div>
-        </DataCard>
-      </ul>
     </ChartCard>
   );
 }
@@ -539,48 +417,6 @@ export function TeacherForcing({ forcedUse, freeUse }: { forcedUse: string; free
           </p>
         </li>
       </ul>
-    </ChartCard>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Recall, file by file: per model, the original's score and then each file's, as chips; blue where a file matches
-// the original, orange where it recalls fewer.
-export function RecallRows({ groups, of }: { groups: { label: string; original: number; files: { label: string; found: number }[] }[]; of: number }) {
-  return (
-    <ChartCard>
-      <div className="space-y-4">
-        {groups.map((g) => (
-          <div key={g.label}>
-            <p className="text-sm font-medium leading-5">{g.label}</p>
-            <ul className="mt-2 flex flex-wrap gap-1.5">
-              <li className="flex flex-col items-center rounded-lg border border-dashed border-ink-soft/50 bg-white px-2.5 py-1.5">
-                <span className="text-[11px] leading-4 text-ink-soft">Original</span>
-                <span className="text-sm tabular-nums">
-                  {g.original} <span className="text-xs text-ink-soft">of {of}</span>
-                </span>
-              </li>
-              {g.files.map((f) => {
-                const short = f.found < g.original;
-                return (
-                  <li
-                    key={f.label}
-                    className="flex flex-col items-center rounded-lg px-2.5 py-1.5"
-                    style={{ backgroundColor: short ? "color-mix(in srgb, #c2410c 13%, white)" : "color-mix(in srgb, #2b44e6 12%, white)" }}
-                  >
-                    <span className="text-[11px] leading-4" style={{ color: short ? "#9a3412" : "#1c2ea8" }}>
-                      {f.label}
-                    </span>
-                    <span className="text-sm tabular-nums" style={{ color: short ? "#9a3412" : "#1c2ea8" }}>
-                      {f.found}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </div>
     </ChartCard>
   );
 }
