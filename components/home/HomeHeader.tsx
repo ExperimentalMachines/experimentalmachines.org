@@ -8,11 +8,10 @@ import { links } from "@/lib/home";
 // them, and a project's own pages name it as `current`, which links that project
 // to its page and marks it. Research and Conferences are first and in stronger type because they are places
 // of their own rather than homepage sections, and first keeps them in view in the row that scrolls on phones.
-// ExecuPack's page keeps the address it had as the table of ExecuTorch exports, so its link is named here.
-const sections: { id: string; label: string; page?: string }[] = [
+const sections: { id: string; label: string }[] = [
   { id: "openweights", label: "OpenWeights" },
   { id: "execuserve", label: "ExecuServe" },
-  { id: "execupack", label: "ExecuPack", page: "/executorch/" },
+  { id: "execupack", label: "ExecuPack" },
   { id: "upstream", label: "Upstream" },
   { id: "people", label: "People" },
 ];
@@ -25,7 +24,7 @@ export default function HomeHeader({ home = false, current }: { home?: boolean; 
     { id: "conferences", label: "Conferences", href: "/conferences/", here: current === "conferences", strong: true },
     ...sections.map((s) => ({
       ...s,
-      href: home ? `#${s.id}` : s.id === current ? (s.page ?? `/${s.id}/`) : `/#${s.id}`,
+      href: home ? `#${s.id}` : s.id === current ? `/${s.id}/` : `/#${s.id}`,
       here: s.id === current,
       strong: false,
     })),

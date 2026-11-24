@@ -21,7 +21,7 @@ const places: ResearchItem[] = [
   { href: "/", title: "Experimental Machines", meta: "Home", line: "Our apps, the models under them, and the fixes we took to ExecuTorch" },
   project("openweights", "/openweights/"),
   project("execuserve", "/execuserve/"),
-  project("execupack", "/executorch/"),
+  project("execupack", "/execupack/"),
   { href: "/research/", title: "Research", meta: "Research", line: "Every study, with its committed results" },
   { href: "/conferences/", title: "Conferences", meta: "Talks", line: "Our talks at PyTorch and GitHub events, with their listings, recordings and evidence" },
 ];

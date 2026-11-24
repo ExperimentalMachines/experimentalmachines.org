@@ -179,7 +179,7 @@ export default function RoundingStudy() {
       sourcesNote={
         <>
           Every file was built with{" "}
-          <Go href="/executorch/" className={link}>
+          <Go href="/execupack/" className={link}>
             ExecuPack
           </Go>
           &apos;s recipe. This round&apos;s files were built with ExecuTorch 1.6.0. The

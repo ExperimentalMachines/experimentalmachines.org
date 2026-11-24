@@ -144,7 +144,7 @@ export default function KvCache() {
         <Rows>
           <Row label="The files">
             Four small chat models, Llama 3.2 1B, LFM2.5 1.2B, Qwen3 1.7B and Gemma 3 1B, already shrunk to 4-bit weights with{" "}
-            <Go href="/executorch/" className={link}>
+            <Go href="/execupack/" className={link}>
               ExecuPack
             </Go>
             &apos;s recipe. Each comes as a pair of files: one keeps the cache in 32 bits, the other in 8.

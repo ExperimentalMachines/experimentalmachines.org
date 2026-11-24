@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Generates lib/execupack-published.ts from the Hugging Face API: every
 // experimentalmachines/<model>-ExecuTorch repo execupack has published, and the
-// .pte files in each backend folder, so the /executorch page never retypes a
+// .pte files in each backend folder, so the /execupack page never retypes a
 // file list.
 //
 //   node scripts/build-execupack-data.mjs

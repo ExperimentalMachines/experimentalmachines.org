@@ -25,7 +25,7 @@ export const links = {
   execubench: `${gh}/execubench`,
   execubenchPlan: `${gh}/execubench/blob/main/docs/PLAN.md`,
   execubenchDevices: `${gh}/execubench/blob/main/docs/DEVICES.md`,
-  exports: "/executorch",
+  exports: "/execupack",
 };
 
 // The projects, in the order the page tells them. ExecuBench returns here and to the homepage when it has results.
@@ -155,7 +155,7 @@ export const work = [
     have: "You have a model.",
     offer: "We'll build it for phone CPUs, GPUs and Qualcomm and MediaTek NPUs, and tell you which context windows fit.",
     label: "See the builds",
-    href: "/executorch/",
+    href: "/execupack/",
   },
   {
     have: "You have an Android app.",
