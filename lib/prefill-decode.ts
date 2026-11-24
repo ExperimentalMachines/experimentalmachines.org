@@ -1,4 +1,4 @@
-// The prefill/decode matrix on a Snapdragon 8 Elite Gen 5, for /research/prefill-decode.
+// The prefill/decode matrix on a Snapdragon 8 Elite Gen 5, for /experiments/prefill-decode.
 // The cells are generated (lib/prefill-decode-data.ts, from scripts/build-prefill-decode-data.mjs).
 // The facts below come from the OpenWeights report (docs/research/snapdragon-pd-matrix.md, sections
 // "All nine pairings at reply length" and "Why the CPU's reply gets stuck"), its result files and logs,
@@ -15,7 +15,7 @@ const ref = pdSource.commit === "worktree" ? "main" : pdSource.commit;
 export const pdLinks = {
   report: `${repo}/blob/${ref}/docs/research/snapdragon-pd-matrix.md#all-nine-pairings-at-reply-length-r12-to-r16`,
   results: `${repo}/tree/${ref}/${pdSource.dir}`,
-  // For /research/decode-stall: the report from the section where the stall is first explained, the
+  // For /experiments/decode-stall: the report from the section where the stall is first explained, the
   // guard's source, and the MediaTek phone's result files.
   stallReport: `${repo}/blob/${ref}/docs/research/snapdragon-pd-matrix.md#why-the-cpus-reply-gets-stuck-r16`,
   guard: `${repo}/blob/${ref}/core/engine/src/main/cpp/stall_guard.h`,

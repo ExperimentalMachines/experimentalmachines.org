@@ -55,7 +55,7 @@ export default function Post({
   const s = study(href);
   const isTalk = talks.some((x) => x.href === href);
   const feed = isTalk ? talks : studies;
-  const index = isTalk ? { href: "/conferences/", label: "All conferences" } : { href: "/research/", label: "All research" };
+  const index = isTalk ? { href: "/conferences/", label: "All conferences" } : { href: "/experiments/", label: "All experiments" };
   const at = feed.indexOf(s);
   const next = related ? related.map(study) : [1, 2, 3].map((k) => feed[(at + k) % feed.length]);
   return (

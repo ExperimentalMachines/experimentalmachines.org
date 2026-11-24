@@ -6,7 +6,7 @@ import { talkLinks, talks } from "@/lib/talks";
 const href = "/conferences/pytorch-europe/";
 const talk = talks.find((t) => t.href === href)!;
 const links = talkLinks.europe;
-const study = studies.find((s) => s.href === "/research/trainium-inferentia/")!;
+const study = studies.find((s) => s.href === "/experiments/trainium-inferentia/")!;
 
 export const metadata = postMetadata(href);
 

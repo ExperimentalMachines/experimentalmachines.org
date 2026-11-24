@@ -1,4 +1,4 @@
-// The KV-cache study: what each figure on /research/kv-cache/ reads, derived from lib/kv-cache-data.ts (generated from
+// The KV-cache study: what each figure on /experiments/kv-cache/ reads, derived from lib/kv-cache-data.ts (generated from
 // the phones' raw results by the study's export_site.py). Nothing here is typed in by hand except the links.
 
 import { kv } from "@/lib/kv-cache-data";

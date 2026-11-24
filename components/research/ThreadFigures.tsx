@@ -1,7 +1,7 @@
 import { ChartCard } from "@/components/research/Compare";
 import type { PhoneSpec } from "@/lib/prefill-decode";
 
-// The figures of /research/decode-stall about cores and threads, drawn like the shared charts: a card on the
+// The figures of /experiments/decode-stall about cores and threads, drawn like the shared charts: a card on the
 // bench colour, square swatches, small ink type. Cobalt is a thread doing work and orange a thread waiting
 // while it holds its core, the pair the site's charts already use; a parked core is hatched grey. These are
 // HTML rather than a scaled SVG, so the type stays readable at phone width.

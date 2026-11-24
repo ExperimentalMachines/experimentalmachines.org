@@ -1,6 +1,6 @@
 import Moved, { movedMetadata } from "@/components/home/Moved";
 
-const to = "/research/prefill-decode/";
+const to = "/experiments/prefill-decode/";
 const title = "Prefill and decode on CPU, GPU and NPU";
 
 export const metadata = movedMetadata(to, title);

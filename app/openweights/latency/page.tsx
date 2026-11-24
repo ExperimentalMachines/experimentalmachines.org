@@ -1,6 +1,6 @@
 import Moved, { movedMetadata } from "@/components/home/Moved";
 
-const to = "/research/latency/";
+const to = "/experiments/latency/";
 const title = "Five chips, two runtimes";
 
 export const metadata = movedMetadata(to, title);

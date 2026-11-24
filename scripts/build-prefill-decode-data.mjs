@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Generates lib/prefill-decode-data.ts from OpenWeights' raw results (tools/snapdragon/results/
 // 2026-10-24-sm8850/results-r12.jsonl to results-r15.jsonl at a given commit), so the
-// /research/prefill-decode page never retypes a number.
+// /experiments/prefill-decode page never retypes a number.
 //
 //   OPENWEIGHTS=../../mobile-inference node scripts/build-prefill-decode-data.mjs [ref]
 //

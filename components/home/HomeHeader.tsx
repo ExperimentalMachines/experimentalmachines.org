@@ -20,7 +20,7 @@ export type Current = "openweights" | "execuserve" | "execupack" | "research" | 
 
 export default function HomeHeader({ home = false, current }: { home?: boolean; current?: Current }) {
   const items = [
-    { id: "research", label: "Research", href: "/research/", here: current === "research", strong: true },
+    { id: "research", label: "Experiments", href: "/experiments/", here: current === "research", strong: true },
     { id: "conferences", label: "Conferences", href: "/conferences/", here: current === "conferences", strong: true },
     ...sections.map((s) => ({
       ...s,
@@ -49,7 +49,7 @@ export default function HomeHeader({ home = false, current }: { home?: boolean; 
           {/* eslint-disable-next-line @next/next/no-img-element -- a static export serves committed files */}
           <img src="/brand/em-mark-mono-dark.svg" alt="Experimental Machines" width={32} height={32} className="h-8 w-8" />
         </Link>
-        <div className="hidden items-center gap-5 whitespace-nowrap text-[0.95rem] text-white/85 lg:flex xl:gap-6">
+        <div className="hidden items-center gap-4 whitespace-nowrap text-[0.95rem] text-white/85 lg:flex xl:gap-6">
           {items.map((s) => (
             <a
               key={s.id}

@@ -16,11 +16,11 @@ export default function Research() {
       <div className="mx-auto max-w-7xl px-4 pb-20 pt-8 sm:px-6 sm:pb-28 sm:pt-12">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
           <div>
-            <h2 className={h2}>Research.</h2>
+            <h2 className={h2}>Experiments.</h2>
             <p className={`${lede} mt-5 max-w-2xl`}>What we measured, on which hardware, and how. Every study links to its committed results.</p>
           </div>
-          <Go href="/research/" className="rounded-full bg-blue px-6 py-3 text-base font-medium text-white hover:bg-blue-deep">
-            All research
+          <Go href="/experiments/" className="rounded-full bg-blue px-6 py-3 text-base font-medium text-white hover:bg-blue-deep">
+            All experiments
           </Go>
         </div>
         <div className="mt-10">

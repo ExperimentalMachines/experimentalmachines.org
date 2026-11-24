@@ -1,5 +1,5 @@
 // OpenWeights' page. Copy is taken from the repository's README and its GitHub Pages site.
-// The research pages that started there now live under /research (the old /openweights
+// The research pages that started there now live under /experiments (the old /openweights
 // addresses forward); the privacy policy stays there, at the address registered in Google Play.
 
 const repo = "https://github.com/ExperimentalMachines/openweights";
@@ -56,7 +56,7 @@ export const openweights = {
   docs: [
     { label: "README", href: `${repo}#readme`, what: "Everything the app does, and how to build it" },
     { label: "Architecture", href: `${repo}/blob/main/docs/ARCHITECTURE.md`, what: "How the modules fit, and how the two runtimes sit behind one engine" },
-    { label: "Research", href: "/research/", what: "Every study, with its results" },
+    { label: "Experiments", href: "/experiments/", what: "Every study, with its results" },
     { label: "Roadmap", href: `${repo}/blob/main/docs/ROADMAP.md`, what: "What is done, and why each part exists" },
     { label: "Privacy policy", href: `${pages}/privacy.html`, what: "What stays on the phone and what leaves" },
     { label: "Contributing", href: `${repo}/blob/main/CONTRIBUTING.md`, what: "Setting up, running the tests, what reviewers look for" },

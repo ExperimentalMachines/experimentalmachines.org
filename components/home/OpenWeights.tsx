@@ -71,8 +71,8 @@ export default function OpenWeights() {
               Get it on Google Play
             </PrimaryAction>
             <Action href={links.openweights}>About OpenWeights</Action>
-            <Action href="/research/" context="OpenWeights">
-              Research
+            <Action href="/experiments/" context="OpenWeights">
+              Experiments
             </Action>
             <Action href={links.openweightsRepo} context="OpenWeights">
               Source

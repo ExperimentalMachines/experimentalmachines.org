@@ -1,4 +1,4 @@
-// Every research post, newest first, for /research and the homepage. Each cover shows the post's own
+// Every research post, newest first, for /experiments and the homepage. Each cover shows the post's own
 // finding over a small chart of its own numbers, because a passive reader decides from the picture and a
 // title alone reads as plain text. The hooks and charts are computed from each study's data module, so a
 // cover cannot drift from the page it opens.
@@ -119,7 +119,7 @@ const agentsOk = rtxCapacity.find((r) => r.agents === 8)!;
 
 export const studies: Study[] = [
   {
-    href: "/research/rtn-gptq-awq/",
+    href: "/experiments/rtn-gptq-awq/",
     authors: ["Alpha Romer Coma"],
     title: "Rounding a model to 4 bits: RTN, GPTQ and AWQ",
     date: "19 to 22 November 2026",
@@ -137,7 +137,7 @@ export const studies: Study[] = [
     },
   },
   {
-    href: "/research/kv-cache/",
+    href: "/experiments/kv-cache/",
     authors: ["Alpha Romer Coma"],
     title: "Shrinking the KV cache on a phone",
     date: "20 and 21 November 2026",
@@ -151,7 +151,7 @@ export const studies: Study[] = [
     },
   },
   {
-    href: "/research/dimensity-9300-snapdragon-8-gen-3/",
+    href: "/experiments/dimensity-9300-snapdragon-8-gen-3/",
     authors: ["Alpha Romer Coma"],
     title: "Prefill and decode on Dimensity 9300+ and Snapdragon 8 Gen 3",
     date: "15 to 17 November 2026",
@@ -170,7 +170,7 @@ export const studies: Study[] = [
     },
   },
   {
-    href: "/research/decode-stall/",
+    href: "/experiments/decode-stall/",
     authors: ["Alpha Romer Coma"],
     title: "Why CPU decode stalls when a phone throttles",
     date: "3 to 11 November 2026",
@@ -184,7 +184,7 @@ export const studies: Study[] = [
     },
   },
   {
-    href: "/research/prefill-decode/",
+    href: "/experiments/prefill-decode/",
     authors: ["Alpha Romer Coma"],
     title: "Prefill and decode on CPU, GPU and NPU",
     date: "2 to 10 November 2026",
@@ -199,7 +199,7 @@ export const studies: Study[] = [
     },
   },
   {
-    href: "/research/local-copilot/",
+    href: "/experiments/local-copilot/",
     authors: ["Alpha Romer Coma"],
     title: "When is local Copilot worth it?",
     date: "October 2026",
@@ -213,7 +213,7 @@ export const studies: Study[] = [
     },
   },
   {
-    href: "/research/one-rtx-4090/",
+    href: "/experiments/one-rtx-4090/",
     authors: ["Alpha Romer Coma"],
     title: "How many coding agents can one RTX 4090 serve?",
     date: "23 and 24 September 2026",
@@ -224,7 +224,7 @@ export const studies: Study[] = [
     viz: { kind: "columns", groups: rtxCapacity.map((r) => [{ value: r.p50, on: r === agentsOk }]) },
   },
   {
-    href: "/research/a100-quantization/",
+    href: "/experiments/a100-quantization/",
     authors: ["Arjhine Ty"],
     title: "A 2B model in ten GGUF formats on one A100",
     date: "12 September 2026",
@@ -236,7 +236,7 @@ export const studies: Study[] = [
     viz: { kind: "columns", groups: bySize.map((r) => [{ value: r.gib, on: r.format === ggufRecommended }]) },
   },
   {
-    href: "/research/window/",
+    href: "/experiments/window/",
     authors: ["Alpha Romer Coma"],
     title: "Does the exported window matter?",
     date: "7 September 2026",
@@ -247,7 +247,7 @@ export const studies: Study[] = [
     viz: { kind: "bars", rows: memory.map((m) => ({ ...m, shown: gb(m.value) })) },
   },
   {
-    href: "/research/reruns/",
+    href: "/experiments/reruns/",
     authors: ["Alpha Romer Coma"],
     title: "A 640-token reply cap was cutting off the LFM2.5 2.6B",
     date: "7 September 2026",
@@ -258,7 +258,7 @@ export const studies: Study[] = [
     viz: { kind: "columns", groups: rerunsCaps.map((r) => [{ value: grade(r.ifeval_640) }, { value: grade(r.ifeval_2048), on: true }]) },
   },
   {
-    href: "/research/latency/",
+    href: "/experiments/latency/",
     authors: ["Alpha Romer Coma"],
     title: "Five chips, two runtimes",
     date: "3 and 4 September 2026",
@@ -269,7 +269,7 @@ export const studies: Study[] = [
     viz: { kind: "grid", cols: latencyModels[0].et.length, cells: firstToken.map((on) => ({ level: on ? 1 : 0, on })) },
   },
   {
-    href: "/research/trainium-inferentia/",
+    href: "/experiments/trainium-inferentia/",
     authors: ["Alpha Romer Coma"],
     title: "Llama 3.1 8B on AWS Trainium and Inferentia",
     date: "July and August 2026",
@@ -283,7 +283,7 @@ export const studies: Study[] = [
     },
   },
   {
-    href: "/research/mi300x-h200/",
+    href: "/experiments/mi300x-h200/",
     authors: ["Alpha Romer Coma"],
     title: "MI300X against H200",
     date: "July 2026",
@@ -300,7 +300,7 @@ export const studies: Study[] = [
     },
   },
   {
-    href: "/research/m5-x2-elite/",
+    href: "/experiments/m5-x2-elite/",
     authors: ["Alpha Romer Coma"],
     title: "Apple M5 against Snapdragon X2 Elite",
     date: "27 July 2026",
@@ -317,7 +317,7 @@ export const studies: Study[] = [
     },
   },
   {
-    href: "/research/8-elite-dimensity/",
+    href: "/experiments/8-elite-dimensity/",
     authors: ["Alpha Romer Coma"],
     title: "Snapdragon 8 Elite against Dimensity 9500s",
     date: "13 and 27 July 2026",

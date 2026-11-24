@@ -23,8 +23,8 @@ export default function HomeFooter() {
           </p>
         </div>
         <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-ink-soft">
-          <Link href="/research/" className="font-medium text-ink hover:text-blue-deep">
-            Research
+          <Link href="/experiments/" className="font-medium text-ink hover:text-blue-deep">
+            Experiments
           </Link>
           <Link href="/conferences/" className="font-medium text-ink hover:text-blue-deep">
             Conferences

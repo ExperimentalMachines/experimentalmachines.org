@@ -1,5 +1,5 @@
 // Generates lib/decode-stall-data.ts from OpenWeights' raw results (tools/snapdragon/results/
-// 2026-10-24-sm8850 at a given commit), so the /research/decode-stall charts never retype a number.
+// 2026-10-24-sm8850 at a given commit), so the /experiments/decode-stall charts never retype a number.
 //
 //   OPENWEIGHTS=../../mobile-inference node scripts/build-decode-stall-data.mjs [ref]
 //

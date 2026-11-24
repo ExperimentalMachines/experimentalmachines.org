@@ -1,4 +1,4 @@
-// The 4-bit rounding study: what each figure on /research/rtn-gptq-awq/ reads, derived from lib/quant-data.ts
+// The 4-bit rounding study: what each figure on /experiments/rtn-gptq-awq/ reads, derived from lib/quant-data.ts
 // (generated from every arm's results by the study's awq_site.py). Nothing here is typed in by hand but labels.
 
 import { quant } from "@/lib/quant-data";

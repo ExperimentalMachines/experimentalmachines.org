@@ -1,5 +1,5 @@
 // The prefill/decode matrix on a Dimensity 9300+ tablet and a Snapdragon 8 Gen 3 phone, for
-// /research/dimensity-9300-snapdragon-8-gen-3.
+// /experiments/dimensity-9300-snapdragon-8-gen-3.
 // The cells are generated (lib/prefill-decode-mtk-data.ts, from scripts/build-prefill-decode-mtk-data.mjs).
 // The facts below come from the OpenWeights run notes (tools/mediatek/results/2026-11-16-mt6989/NOTES.md),
 // the result files and logs beside them, and readings taken from the tablets. Change them there first.

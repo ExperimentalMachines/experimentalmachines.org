@@ -6,7 +6,7 @@ import { talkLinks, talks } from "@/lib/talks";
 
 const href = "/conferences/github-universe/";
 const talk = talks.find((t) => t.href === href)!;
-const study = studies.find((s) => s.href === "/research/local-copilot/")!;
+const study = studies.find((s) => s.href === "/experiments/local-copilot/")!;
 
 export const metadata = postMetadata(href);
 

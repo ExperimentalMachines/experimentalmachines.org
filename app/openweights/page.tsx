@@ -50,7 +50,7 @@ export default function OpenWeights() {
               </PrimaryAction>
               <Action href="#start">Quick start</Action>
               <Action href="#docs">Documentation</Action>
-              <Action href="/research/">Research</Action>
+              <Action href="/experiments/">Experiments</Action>
             </Actions>
           </div>
           <div className="flex items-end justify-center gap-4 rounded-t-[1.75rem] bg-bench px-6 pt-10 sm:gap-6">

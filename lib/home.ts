@@ -16,7 +16,7 @@ export const links = {
   openweights: "/openweights",
   openweightsRepo: `${gh}/openweights`,
   openweightsIos: `${gh}/OpenWeights-iOS`,
-  openweightsLatency: "/research/latency/",
+  openweightsLatency: "/experiments/latency/",
   execupack: `${gh}/execupack`,
   execupackFindings: `${gh}/execupack/blob/main/docs/research/README.md`,
   execuserve: "/execuserve",
@@ -149,7 +149,7 @@ export const work = [
     have: "You have a hunch.",
     offer: "We'll test it on real phones and show the numbers, as we did for which processor should prefill and which should decode.",
     label: "See the study",
-    href: "/research/prefill-decode/",
+    href: "/experiments/prefill-decode/",
   },
   {
     have: "You have a model.",

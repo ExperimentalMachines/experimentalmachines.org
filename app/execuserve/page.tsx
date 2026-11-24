@@ -50,7 +50,7 @@ export default function ExecuServe() {
             </PrimaryAction>
             <Action href="#start">Quick start</Action>
             <Action href="#docs">Documentation</Action>
-            <Action href="/research/">Research</Action>
+            <Action href="/experiments/">Experiments</Action>
           </Actions>
           <p className="mt-6 text-sm text-ink-soft">{execuserve.status}</p>
         </div>

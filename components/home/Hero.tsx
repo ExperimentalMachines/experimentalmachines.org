@@ -70,10 +70,10 @@ export default function Hero() {
                   See what we build
                 </a>
                 <Link
-                  href="/research/"
+                  href="/experiments/"
                   className="rounded-full border border-white/40 px-6 py-3 text-base font-medium text-white hover:border-white"
                 >
-                  Read our research
+                  See our experiments
                 </Link>
                 <a
                   href="#contact"
