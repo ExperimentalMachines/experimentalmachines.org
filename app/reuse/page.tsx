@@ -1,15 +1,20 @@
 import type { Metadata } from "next";
 import CopyBlock from "@/components/reuse/CopyBlock";
+import { talkLinks, talks } from "@/lib/talks";
 import { reuseRuns, reuseSource, type ReuseCase, type ReuseRun } from "@/lib/reuse-data";
 import { ATTENTION, CASE_LABELS, ms, pathLabel, replyDiffers, sameReplyLine, span, verdict, type CaseName } from "@/lib/reuse-parse";
 
 export const metadata: Metadata = {
-  title: "When the KV cache cannot roll back",
+  title: "When the KV Cache Cannot Roll Back: results",
   description:
     "A four-case test of KV cache prefix reuse on Android: what happened before turn two, then whether turn two kept the cache, on ExecuTorch and llama.cpp. One phone is measured so far; every number is generated from the committed results.",
 };
 
 const CASES: CaseName[] = ["end", "budget", "cancel", "edit"];
+
+// The talk this page reports, as the site already lists it (lib/talks.ts); time and room from the
+// conference schedule.
+const talk = talks.find((t) => t.href === "/conferences/pytorch-day-japan/")!;
 
 // The talk's column order: ExecuTorch, then llama.cpp full attention, then the hybrid.
 const rank = (r: ReuseRun) => (r.runtime.startsWith("executorch") ? 0 : ATTENTION[r.model] === "full attention" ? 1 : 2);
@@ -82,9 +87,14 @@ export default function Reuse() {
     <main id="main">
         <section id="top" className="scroll-mt-14">
           <div className="mx-auto max-w-6xl px-6 pb-14 pt-14 sm:pt-20">
-            <p className="text-sm text-ink-soft">PyTorch Day Japan, 10 December 2026</p>
+            <p className="text-sm text-ink-soft">
+              <A href={talkLinks.japan.listing}>PyTorch Day Japan</A>, {talk.date}, 17:15, 2F Hall. A talk by {talk.speakers?.join(" and ")}.{" "}
+              <a href={talk.href} className="text-blue hover:text-blue-deep">
+                About the talk
+              </a>
+            </p>
             <h1 className="display mt-3 max-w-4xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
-              When the KV cache cannot roll back
+              {talk.fullTitle}
             </h1>
             <p className="mt-5 max-w-2xl text-lg leading-7 text-ink-soft">
               Turn one of a chat ends in one of three ways, or ends normally and then has its history edited. Then turn two arrives. Did the runtime keep
@@ -170,7 +180,7 @@ export default function Reuse() {
                   cache positions.
                 </p>
                 <p>
-                  LFM2.5 1.2B is a hybrid model in both of its columns: it mixes attention with a convolution state, which can only be restored to a point
+                  LFM2.5 1.2B is a hybrid model in both of its columns: it mixes attention with a recurrent state, which can only be restored to a point
                   saved earlier, not cut back to any token. On ExecuTorch, the full re-reads come from the runtime&apos;s interface, which can only append to the cache or reset it. Llama 3.2
                   1B uses full attention, so llama.cpp can cut its cache back to any earlier token.
                 </p>
