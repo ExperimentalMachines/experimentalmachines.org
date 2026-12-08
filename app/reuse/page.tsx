@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import CopyBlock from "@/components/reuse/CopyBlock";
-import { site } from "@/lib/content";
 import { reuseRuns, reuseSource, type ReuseCase, type ReuseRun } from "@/lib/reuse-data";
 import { ATTENTION, CASE_LABELS, ms, pathLabel, replyDiffers, sameReplyLine, span, verdict, type CaseName } from "@/lib/reuse-parse";
 
@@ -22,10 +21,20 @@ const TESTS = `${reuseSource.repo}/tree/${reuseSource.sha}/core/engine/src/andro
 // request ref, which stays after the branch is deleted or the pull request is squash-merged.
 const PR_REF = reuseSource.status === "open pull request" ? `\ngit fetch origin refs/pull/${reuseSource.pr.split("/").pop()}/head` : "";
 const CHECKOUT = `git clone ${reuseSource.repo}.git\ncd openweights${PR_REF}\ngit checkout ${reuseSource.sha}`;
-const LFM_EXPORT = "https://huggingface.co/experimentalmachines/LFM2.5-1.2B-Instruct-ExecuTorch";
-// The GGUF sources as openweights' download script names them (tools/mediatek/phone/dl.sh).
-const LLAMA_GGUF = "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF";
-const LFM_GGUF = "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF";
+// Model files, pinned to each repository's last commit before the 16 November 2026 run. None of
+// the four files has changed since (same size and SHA-256 on main as at these commits, checked
+// 8 December 2026), and the two GGUFs match the sizes and SHA-256 openweights logged on 16
+// November (tools/mediatek/results/2026-11-16-mt6989/gguf-sums.txt). The GGUF repositories are
+// the ones openweights' download script names (tools/mediatek/phone/dl.sh).
+const HF = "https://huggingface.co";
+const ET_REPO = "experimentalmachines/LFM2.5-1.2B-Instruct-ExecuTorch";
+const ET_REV = "8184ae83cf4da8d5d337baa31197c6b85535dc3e";
+const LLAMA_REPO = "bartowski/Llama-3.2-1B-Instruct-GGUF";
+const LLAMA_REV = "067b946cf014b7c697f3654f621d577a3e3afd1c";
+const LFM_REPO = "LiquidAI/LFM2.5-1.2B-Instruct-GGUF";
+const LFM_REV = "8ed288026e23958ad9dfa92d53ed773a8eee7125";
+const tree = (repo: string, rev: string) => `${HF}/${repo}/tree/${rev}`;
+const file = (repo: string, rev: string, path: string) => `${HF}/${repo}/resolve/${rev}/${path}`;
 const DL_SCRIPT = `${reuseSource.repo}/blob/${reuseSource.sha}/tools/mediatek/phone/dl.sh`;
 const OUTPUT = "/sdcard/Android/data/io.github.alpharomercoma.openweights.core.engine.test/files/eval-results/";
 
@@ -200,26 +209,29 @@ export default function Reuse() {
                   <code>ExecuTorchOnDeviceTest</code>, for ExecuTorch. It loads Qwen3-1.7B (
                   <code className="break-all">/data/local/tmp/openweights/Qwen3-1.7B-INT8-INT4-ExecuTorch-XNNPACK.pte</code>) unless it is given{" "}
                   <code>-e pte &lt;path&gt; -e tokenizer &lt;path&gt;</code>. Reproducing the ExecuTorch column needs the{" "}
-                  <code className="break-all">LFM2.5-1.2B-Instruct-8da4w-gptq-4k.pte</code> export and its tokenizer, both in the{" "}
-                  <A href={LFM_EXPORT}>experimentalmachines/LFM2.5-1.2B-Instruct-ExecuTorch</A> repository on Hugging Face (the .pte under{" "}
-                  <code>xnnpack/</code>, the tokenizer as <code>tokenizer.json</code>), together with <code>-e temperature 0</code>, without which the test
-                  fails.
+                  <A href={file(ET_REPO, ET_REV, "xnnpack/LFM2.5-1.2B-Instruct-8da4w-gptq-4k.pte")}>
+                    <code className="break-all">LFM2.5-1.2B-Instruct-8da4w-gptq-4k.pte</code>
+                  </A>{" "}
+                  export and its <A href={file(ET_REPO, ET_REV, "tokenizer.json")}>tokenizer.json</A>, both from the{" "}
+                  <A href={tree(ET_REPO, ET_REV)}>{ET_REPO}</A> repository on Hugging Face, together with <code>-e temperature 0</code>, without which the
+                  test fails.
                 </li>
                 <li>
                   <code>eval/WarmPrefixEval</code>, for llama.cpp. Run it with <code>-e gguf &lt;path&gt;</code> for the model on the phone, or the test is
-                  skipped. The two llama.cpp columns used <code className="break-all">Llama-3.2-1B-Instruct-Q4_0.gguf</code> from{" "}
-                  <A href={LLAMA_GGUF}>bartowski/Llama-3.2-1B-Instruct-GGUF</A> and{" "}
-                  <code className="break-all">LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf</code> from{" "}
-                  <A href={LFM_GGUF}>LiquidAI/LFM2.5-1.2B-Instruct-GGUF</A>, the repositories openweights&apos;{" "}
-                  <A href={DL_SCRIPT}>download script</A> names.
+                  skipped. The two llama.cpp columns used{" "}
+                  <A href={file(LLAMA_REPO, LLAMA_REV, "Llama-3.2-1B-Instruct-Q4_0.gguf")}>
+                    <code className="break-all">Llama-3.2-1B-Instruct-Q4_0.gguf</code>
+                  </A>{" "}
+                  from <A href={tree(LLAMA_REPO, LLAMA_REV)}>{LLAMA_REPO}</A> and{" "}
+                  <A href={file(LFM_REPO, LFM_REV, "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf")}>
+                    <code className="break-all">LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf</code>
+                  </A>{" "}
+                  from <A href={tree(LFM_REPO, LFM_REV)}>{LFM_REPO}</A>, the repositories openweights&apos; <A href={DL_SCRIPT}>download script</A> names.
                 </li>
               </ul>
               <p className="mt-2">
-                openweights does not record which revision of these model files the 16 November run used. If you need the exact files,{" "}
-                <a href={`mailto:${site.email}`} className="text-blue hover:text-blue-deep">
-                  ask us
-                </a>
-                .
+                The model links point at each repository as it stood before the 16 November run. None of these files has changed since, and the two GGUF
+                files match the sizes and SHA-256 hashes openweights logged that day.
               </p>
               <p className="mt-2">
                 Each run writes one file, named after the model file without its extension, to <code className="break-all">{OUTPUT}</code>, for
