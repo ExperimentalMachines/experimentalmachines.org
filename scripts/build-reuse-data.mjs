@@ -101,6 +101,7 @@ export function render(jsonText) {
   const source = {
     repo: REPO,
     sha: SHA,
+    dir: DIR,
     status: STATUS,
     pr: PR,
     results: `${REPO}/tree/${SHA}/${DIR}`,

@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import CopyBlock from "@/components/reuse/CopyBlock";
+import { site } from "@/lib/content";
 import { reuseRuns, reuseSource, type ReuseCase, type ReuseRun } from "@/lib/reuse-data";
 import { ATTENTION, CASE_LABELS, ms, pathLabel, replyDiffers, sameReplyLine, span, verdict, type CaseName } from "@/lib/reuse-parse";
 
 export const metadata: Metadata = {
   title: "When the KV cache cannot roll back",
   description:
-    "A four-case test of KV cache prefix reuse on Android: how turn one ended, then whether turn two kept the cache, on ExecuTorch and llama.cpp. One phone measured so far; every number generated from the committed results.",
+    "A four-case test of KV cache prefix reuse on Android: what happened before turn two, then whether turn two kept the cache, on ExecuTorch and llama.cpp. One phone is measured so far; every number is generated from the committed results.",
 };
 
 const CASES: CaseName[] = ["end", "budget", "cancel", "edit"];
@@ -16,6 +17,17 @@ const rank = (r: ReuseRun) => (r.runtime.startsWith("executorch") ? 0 : ATTENTIO
 const runs = [...reuseRuns].sort((a, b) => rank(a) - rank(b));
 const shortSha = reuseSource.sha.slice(0, 7);
 const LLAMA_ROWS = "pa3q/lc-Llama-3.2-1B-Instruct-Q4_0.boundary.jsonl";
+const TESTS = `${reuseSource.repo}/tree/${reuseSource.sha}/core/engine/src/androidTest/kotlin/io/github/alpharomercoma/openweights/core/engine`;
+// While the data comes from an open pull request, its commit is fetched through GitHub's pull
+// request ref, which stays after the branch is deleted or the pull request is squash-merged.
+const PR_REF = reuseSource.status === "open pull request" ? `\ngit fetch origin refs/pull/${reuseSource.pr.split("/").pop()}/head` : "";
+const CHECKOUT = `git clone ${reuseSource.repo}.git\ncd openweights${PR_REF}\ngit checkout ${reuseSource.sha}`;
+const LFM_EXPORT = "https://huggingface.co/experimentalmachines/LFM2.5-1.2B-Instruct-ExecuTorch";
+// The GGUF sources as openweights' download script names them (tools/mediatek/phone/dl.sh).
+const LLAMA_GGUF = "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF";
+const LFM_GGUF = "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF";
+const DL_SCRIPT = `${reuseSource.repo}/blob/${reuseSource.sha}/tools/mediatek/phone/dl.sh`;
+const OUTPUT = "/sdcard/Android/data/io.github.alpharomercoma.openweights.core.engine.test/files/eval-results/";
 
 const A = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <a href={href} target="_blank" rel="noreferrer" className="text-blue hover:text-blue-deep">
@@ -63,11 +75,12 @@ export default function Reuse() {
           <div className="mx-auto max-w-6xl px-6 pb-14 pt-14 sm:pt-20">
             <p className="text-sm text-ink-soft">PyTorch Day Japan, 10 December 2026</p>
             <h1 className="display mt-3 max-w-4xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
-              When the KV cache cannot roll back.
+              When the KV cache cannot roll back
             </h1>
             <p className="mt-5 max-w-2xl text-lg leading-7 text-ink-soft">
-              Turn one of a chat ends in one of four ways, then turn two arrives. Did the runtime keep the cache and read only the new tokens, or read the whole
-              prompt again? Each case is run against a reset, on three runtime paths in our Android app. One phone measured so far; more are being gathered.
+              Turn one of a chat ends in one of three ways, or ends normally and then has its history edited. Then turn two arrives. Did the runtime keep
+              the cache and read only the new tokens, or read the whole prompt again? Each case is compared with a run that starts from an empty cache, on
+              three runtime and model setups in our Android app. One phone is measured so far; measurements from more phones are in progress.
             </p>
             <p className="mt-6 max-w-3xl text-sm leading-6 text-ink-soft">
               Source: <A href={reuseSource.results}>openweights {shortSha}</A>, <A href={reuseSource.json}>reuse-boundary.v1.json</A>,{" "}
@@ -78,8 +91,8 @@ export default function Reuse() {
               {reuseSource.status === "open pull request" && (
                 <>
                   {" "}
-                  Data from an <A href={reuseSource.pr}>open pull request</A>, not yet reviewed; the numbers are the same{" "}
-                  <A href={reuseSource.readme}>boundary.py output as the results README</A>.
+                  These results come from an <A href={reuseSource.pr}>open pull request</A> that has not been reviewed yet; the numbers match the
+                  boundary.py output in the <A href={reuseSource.readme}>results README</A>.
                 </>
               )}
             </p>
@@ -93,7 +106,7 @@ export default function Reuse() {
         <Section
           id="results"
           title="Only a normal end kept the cache everywhere"
-          lede={`Before turn two, was the cache kept? Galaxy S25 Ultra, ${pairs} pairs per case, greedy decoding, arm order alternated.`}
+          lede={`When turn two arrived, was the cache kept? Galaxy S25 Ultra, greedy decoding. Each case ran ${pairs} times as a pair: one run on the cache turn one left (the reused run) and one from an empty cache (the reset run), in alternating order.`}
         >
           {runs.length === 0 ? (
             <p className="max-w-2xl text-ink-soft">
@@ -105,7 +118,7 @@ export default function Reuse() {
                 <table className="w-full min-w-[52rem] border-collapse text-sm">
                   <thead className="text-left">
                     <tr className="border-b border-rule align-bottom">
-                      <th className="py-2 pr-4 font-normal text-ink-soft">How turn one ended</th>
+                      <th className="py-2 pr-4 font-normal text-ink-soft">What happened before turn two</th>
                       {runs.map((run) => {
                         const label = pathLabel(run);
                         return (
@@ -132,19 +145,33 @@ export default function Reuse() {
                 </table>
               </div>
               <div className="mt-4 max-w-2xl space-y-3 text-sm leading-6 text-ink-soft">
-                <p>These are our app&apos;s paths, not a capability table for the runtimes.</p>
+                <p>These results show how our app uses each runtime, not what the runtimes can do in general.</p>
                 <p>
-                  Read and kept are tokens; when the pairs disagree the cell shows the range. Prefill is the median over the pairs, beside the reset arm&apos;s
-                  median. Milliseconds depend on the phone; compare kept against read again. ExecuTorch&apos;s counts are the engine&apos;s estimates, because
-                  its Java API has no tokenizer; llama.cpp&apos;s are the runtime&apos;s own positions.
+                  The four cases: a normal end on the end marker; a length limit, where turn one is cut after 8 tokens; a user cancel, a few tokens into
+                  the reply; and an edited history, where turn one ends normally and one phrase in the middle of its user message is then changed.
                 </p>
                 <p>
-                  &quot;Same reply as reset&quot; counts the pairs whose turn-two reply matched the reset arm&apos;s. Where both arms read from scratch they did
-                  the same work, so their replies match without saying anything about reuse.
+                  Read and kept are tokens. When the runs of a case disagree, the cell shows the range. Prefill is the median over the reused runs, beside
+                  the reset runs&apos; median. Milliseconds depend on the phone, so compare a case that kept the cache with one that read all again,
+                  rather than the times themselves.
                 </p>
                 <p>
-                  Each cell comes from the committed <A href={reuseSource.rows}>rows</A>; pairs left out by the test&apos;s checks:{" "}
-                  {runs.reduce((sum, r) => sum + r.pairsLeftOut, 0)}.
+                  ExecuTorch&apos;s Java API does not expose a tokenizer, so on ExecuTorch our app estimates the token counts, partly from the length of
+                  the text (an engine estimate). Read and kept are estimated separately there and need not add up to the reset run&apos;s count. llama.cpp reports its own
+                  cache positions.
+                </p>
+                <p>
+                  LFM2.5 1.2B is a hybrid model in both of its columns: it mixes attention with a convolution state, which can only be restored to a point
+                  saved earlier, not cut back to any token. On ExecuTorch, the full re-reads come from the runtime&apos;s interface, which can only append to the cache or reset it. Llama 3.2
+                  1B uses full attention, so llama.cpp can cut its cache back to any earlier token.
+                </p>
+                <p>
+                  &quot;Same reply as reset&quot; counts the pairs whose turn-two reply matched the reset run&apos;s. Where both runs read from scratch,
+                  they did the same work, so their replies match without saying anything about reuse.
+                </p>
+                <p>
+                  Each cell comes from the committed <A href={reuseSource.rows}>rows</A>. Pairs excluded by boundary.py&apos;s checks (turn one did not
+                  end as its case intends, or it came out differently when run again): {runs.reduce((sum, r) => sum + r.pairsLeftOut, 0)}.
                 </p>
               </div>
             </>
@@ -154,27 +181,62 @@ export default function Reuse() {
         <Section
           id="run"
           title="Run it yourself"
-          lede="The test is open source and runs all four cases on both runtimes. It writes one JSON row per turn two, and a short script summarises them."
+          lede="The test harness is open source and runs all four cases on both runtimes. It writes one JSON line for each turn two, reused or reset, and a short script summarises the lines."
         >
           <ol className="max-w-3xl list-decimal space-y-6 pl-5 leading-7">
             <li>
-              The test is <code>reuseBoundaries</code> in two instrumented tests in{" "}
-              <A href={`${reuseSource.repo}/tree/${reuseSource.sha}/core/engine/src/androidTest/kotlin/io/github/alpharomercoma/openweights/core/engine`}>
-                openweights
-              </A>
-              : <code>ExecuTorchOnDeviceTest</code> for ExecuTorch and <code>eval/WarmPrefixEval</code> for llama.cpp. Each run writes{" "}
-              <code>eval-results/&lt;model&gt;.boundary.jsonl</code> on the phone, one row per turn two.
-              <p className="mt-2 text-sm text-ink-soft">The commands to build and run it on your own phone over adb are being confirmed and will appear here.</p>
+              Get the code at the commit this page uses. Some file names in the repository contain a colon, so check it out on macOS, Linux or WSL, not
+              directly on Windows.
+              <CopyBlock
+                label="checkout command"
+                text={CHECKOUT}
+              />
             </li>
             <li>
-              Summarise the rows with <A href={`${reuseSource.repo}/blob/${reuseSource.sha}/tools/snapdragon/results/2026-11-16-reuse-boundary/boundary.py`}>boundary.py</A>, from
-              the results folder. On the committed Galaxy S25 Ultra rows:
-              <CopyBlock label="summary command" text={`python boundary.py ${LLAMA_ROWS}`} />
-              <p className="mt-2 text-sm text-ink-soft">Point it at your own rows file instead to summarise your run.</p>
+              Run the test method <code>reuseBoundaries</code> on your phone. It is in two Android instrumented test classes in{" "}
+              <A href={TESTS}>openweights</A>:
+              <ul className="mt-2 list-disc space-y-2 pl-5">
+                <li>
+                  <code>ExecuTorchOnDeviceTest</code>, for ExecuTorch. It loads Qwen3-1.7B (
+                  <code className="break-all">/data/local/tmp/openweights/Qwen3-1.7B-INT8-INT4-ExecuTorch-XNNPACK.pte</code>) unless it is given{" "}
+                  <code>-e pte &lt;path&gt; -e tokenizer &lt;path&gt;</code>. Reproducing the ExecuTorch column needs the{" "}
+                  <code className="break-all">LFM2.5-1.2B-Instruct-8da4w-gptq-4k.pte</code> export and its tokenizer, both in the{" "}
+                  <A href={LFM_EXPORT}>experimentalmachines/LFM2.5-1.2B-Instruct-ExecuTorch</A> repository on Hugging Face (the .pte under{" "}
+                  <code>xnnpack/</code>, the tokenizer as <code>tokenizer.json</code>), together with <code>-e temperature 0</code>, without which the test
+                  fails.
+                </li>
+                <li>
+                  <code>eval/WarmPrefixEval</code>, for llama.cpp. Run it with <code>-e gguf &lt;path&gt;</code> for the model on the phone, or the test is
+                  skipped. The two llama.cpp columns used <code className="break-all">Llama-3.2-1B-Instruct-Q4_0.gguf</code> from{" "}
+                  <A href={LLAMA_GGUF}>bartowski/Llama-3.2-1B-Instruct-GGUF</A> and{" "}
+                  <code className="break-all">LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf</code> from{" "}
+                  <A href={LFM_GGUF}>LiquidAI/LFM2.5-1.2B-Instruct-GGUF</A>, the repositories openweights&apos;{" "}
+                  <A href={DL_SCRIPT}>download script</A> names.
+                </li>
+              </ul>
+              <p className="mt-2">
+                openweights does not record which revision of these model files the 16 November run used. If you need the exact files,{" "}
+                <a href={`mailto:${site.email}`} className="text-blue hover:text-blue-deep">
+                  ask us
+                </a>
+                .
+              </p>
+              <p className="mt-2">
+                Each run writes one file, named after the model file without its extension, to <code className="break-all">{OUTPUT}</code>, for
+                example <code>Llama-3.2-1B-Instruct-Q4_0.boundary.jsonl</code>.
+              </p>
+              <p className="mt-2 text-sm text-ink-soft">The commands to build the test, install it and run it over adb are being confirmed and will appear here.</p>
             </li>
             <li>
-              Or on a Firebase Test Lab phone with <A href={reuseSource.ftl}>ftl.sh</A>. This needs your own Firebase project, with the test APK and the models
-              in a bucket.
+              Or run it on a Firebase Test Lab phone with <A href={reuseSource.ftl}>ftl.sh</A>. You need your own Firebase project, with the test APK and the
+              models in a bucket of that project, bash and a signed-in gcloud CLI. The script reads its settings from environment variables (ACCOUNT,
+              PROJECT, BUCKET, APK and RAW) and takes five arguments, all described at its top.
+            </li>
+            <li>
+              Summarise the rows with <A href={`${reuseSource.repo}/blob/${reuseSource.sha}/${reuseSource.dir}/boundary.py`}>boundary.py</A> (Python 3),
+              from <code className="break-all">{reuseSource.dir}</code>. On the committed Galaxy S25 Ultra rows:
+              <CopyBlock label="summary command" text={`python3 boundary.py ${LLAMA_ROWS}`} />
+              <p className="mt-2 text-sm text-ink-soft">To summarise your own run, point it at your .boundary.jsonl file instead.</p>
             </li>
           </ol>
         </Section>

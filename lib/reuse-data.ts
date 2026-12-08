@@ -8,6 +8,7 @@
 export const reuseSource = {
   "repo": "https://github.com/ExperimentalMachines/openweights",
   "sha": "138f2e812d21eb23b54693184c6254dd4460c673",
+  "dir": "tools/snapdragon/results/2026-11-16-reuse-boundary",
   "status": "open pull request",
   "pr": "https://github.com/ExperimentalMachines/openweights/pull/6",
   "results": "https://github.com/ExperimentalMachines/openweights/tree/138f2e812d21eb23b54693184c6254dd4460c673/tools/snapdragon/results/2026-11-16-reuse-boundary",
