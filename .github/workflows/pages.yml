@@ -24,10 +24,35 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm test
+      # The /reuse data is generated from the committed public/reuse/ copy, never typed by
+      # hand: regenerate it with no network and fail if anything differs.
+      - name: Check /reuse data is generated
+        run: |
+          node scripts/build-reuse-data.mjs --from-public
+          git status --porcelain -- lib/reuse-data.ts public/reuse/ | tee /dev/stderr | (! grep -q .)
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out
+
+  # Does not gate the deploy: checks that public/reuse/ still equals openweights at the
+  # pinned commit, so an unfetchable or rewritten commit cannot block the whole site.
+  reuse-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Fetch openweights at the pinned commit
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/ExperimentalMachines/openweights.git ../openweights
+          git -C ../openweights fetch --filter=blob:none origin "$(node scripts/build-reuse-data.mjs --print-sha)"
+      - name: Compare public/reuse/ with openweights
+        run: |
+          OPENWEIGHTS=../openweights node scripts/build-reuse-data.mjs
+          git status --porcelain -- lib/reuse-data.ts public/reuse/ | tee /dev/stderr | (! grep -q .)
 
   deploy:
     needs: build

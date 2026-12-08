@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+// Generates lib/reuse-data.ts for the /reuse page from the openweights reuse-boundary
+// results, so the page never retypes a number.
+//
+//   OPENWEIGHTS=../openweights node scripts/build-reuse-data.mjs
+//     copies reuse-boundary.v1.json, the three pa3q rows files, one log and a sample from
+//     openweights at the pinned commit into public/reuse/, then generates lib/reuse-data.ts
+//     from that committed copy. Reads through `git show`, so the openweights checkout can
+//     be bare or unmaterialisable (it has colon-named files Windows cannot check out).
+//   node scripts/build-reuse-data.mjs --from-public
+//     regenerates lib/reuse-data.ts from the committed public/reuse/ copy alone, no network
+//     and no openweights. The deploy build runs this and fails on any diff.
+//   node scripts/build-reuse-data.mjs --print-sha
+//     prints the pinned commit, for the CI job that compares public/reuse/ with openweights.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// PR #6 (open, under review) adds boundary.py --json and its output. When it merges, pin
+// the merge commit and set STATUS to "merged".
+export const SHA = "138f2e812d21eb23b54693184c6254dd4460c673";
+export const STATUS = "open pull request";
+export const PR = "https://github.com/ExperimentalMachines/openweights/pull/6";
+export const REPO = "https://github.com/ExperimentalMachines/openweights";
+export const DIR = "tools/snapdragon/results/2026-11-16-reuse-boundary";
+export const SCHEMA = "reuse-boundary.v1";
+
+const JSON_NAME = "reuse-boundary.v1.json";
+const ROWS = [
+  "pa3q/et-lfm25.boundary.jsonl",
+  "pa3q/lc-Llama-3.2-1B-Instruct-Q4_0.boundary.jsonl",
+  "pa3q/lc-LFM2.5-1.2B-Instruct-QAD-Q4_0.boundary.jsonl",
+];
+const LOG = "pa3q/lc-Llama-3.2-1B-Instruct-Q4_0.log";
+const SAMPLE = "sample.txt";
+const CASES = ["end", "budget", "cancel", "edit"];
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const PUBLIC = resolve(ROOT, "public/reuse");
+const OUT = resolve(ROOT, "lib/reuse-data.ts");
+
+/** The harness's own log lines from a logcat dump: what "Load sample" pastes. */
+export function sampleFrom(log) {
+  return log
+    .split("\n")
+    .filter((line) => line.includes("ReuseBoundary: boundary "))
+    .map((line) => `${line.replace(/\r$/, "")}\n`)
+    .join("");
+}
+
+function fail(message) {
+  throw new Error(`${JSON_NAME}: ${message}`);
+}
+
+/** Checks the fields the page reads, so a schema change fails here and not on the page. */
+export function validate(doc) {
+  if (doc.schema !== SCHEMA) fail(`schema is ${JSON.stringify(doc.schema)}, expected ${SCHEMA}`);
+  if (!Array.isArray(doc.runs) || doc.runs.length === 0) fail("no runs");
+  for (const run of doc.runs) {
+    if (!Array.isArray(run.runtime) || run.runtime.length !== 1) fail(`${run.source}: expected one runtime`);
+    if (!Array.isArray(run.model) || run.model.length !== 1) fail(`${run.source}: expected one model`);
+    const names = run.cases.map((c) => c.case);
+    if (names.join() !== CASES.join()) fail(`${run.source}: cases are ${names.join()}, expected ${CASES.join()}`);
+    for (const c of run.cases) {
+      for (const key of ["read", "kept", "reset_read", "reset_kept"]) {
+        if (!Array.isArray(c[key]) || !c[key].every(Number.isInteger)) fail(`${run.source} ${c.case}: ${key} is not a list of whole numbers`);
+      }
+      for (const key of ["n", "same_reply"]) {
+        if (!Number.isInteger(c[key])) fail(`${run.source} ${c.case}: ${key} is not a whole number`);
+      }
+      for (const key of ["prefill", "reset_prefill"]) {
+        if (c.n > 0 && typeof c[key] !== "number") fail(`${run.source} ${c.case}: ${key} is not a number`);
+      }
+    }
+  }
+  return doc;
+}
+
+/** lib/reuse-data.ts from the text of reuse-boundary.v1.json. Pure, so a test can call it. */
+export function render(jsonText) {
+  const doc = validate(JSON.parse(jsonText));
+  const runs = doc.runs.map((run) => ({
+    source: run.source,
+    runtime: run.runtime[0],
+    model: run.model[0],
+    counts: run.counts,
+    pairsLeftOut: run.pairs_left_out,
+    cases: run.cases.map((c) => ({
+      case: c.case,
+      n: c.n,
+      read: c.read,
+      kept: c.kept,
+      prefill: c.prefill,
+      resetRead: c.reset_read,
+      resetKept: c.reset_kept,
+      resetPrefill: c.reset_prefill,
+      sameReply: c.same_reply,
+    })),
+  }));
+  const source = {
+    repo: REPO,
+    sha: SHA,
+    status: STATUS,
+    pr: PR,
+    results: `${REPO}/tree/${SHA}/${DIR}`,
+    readme: `${REPO}/blob/${SHA}/${DIR}/README.md`,
+    json: `${REPO}/blob/${SHA}/${DIR}/${JSON_NAME}`,
+    rows: `${REPO}/tree/${SHA}/${DIR}/pa3q`,
+    ftl: `${REPO}/blob/${SHA}/${DIR}/ftl.sh`,
+    licence: "Apache-2.0",
+    licenceUrl: `${REPO}/blob/${SHA}/LICENSE`,
+    download: `/reuse/${JSON_NAME}`,
+  };
+  const header = `// GENERATED by scripts/build-reuse-data.mjs from ${REPO} at
+// ${SHA} (${DIR}/${JSON_NAME}). Do not edit by hand; re-run the script.
+// One Galaxy S25 Ultra, four ways turn one ended, each case arm paired with a reset arm.
+// read and kept are the distinct values over a case's pairs, as boundary.py reports them;
+// prefill and resetPrefill are medians in milliseconds. counts says what the numbers are:
+// "runtime positions" (llama.cpp) or "engine estimate" (ExecuTorch).
+`;
+  const body = [
+    `export const reuseSource = ${JSON.stringify(source, null, 2)};`,
+    `export type ReuseCase = {\n  case: "end" | "budget" | "cancel" | "edit";\n  n: number;\n  read: number[];\n  kept: number[];\n  prefill: number | null;\n  resetRead: number[];\n  resetKept: number[];\n  resetPrefill: number | null;\n  sameReply: number;\n};`,
+    `export type ReuseRun = {\n  source: string;\n  runtime: string;\n  model: string;\n  counts: string | null;\n  pairsLeftOut: number;\n  cases: ReuseCase[];\n};`,
+    `export const reuseRuns: ReuseRun[] = ${JSON.stringify(runs, null, 2)};`,
+  ].join("\n\n");
+  return `${header}\n${body}\n`;
+}
+
+function show(openweights, path) {
+  return execFileSync("git", ["-C", openweights, "show", `${SHA}:${DIR}/${path}`], { maxBuffer: 1 << 28 });
+}
+
+function sync(openweights) {
+  mkdirSync(resolve(PUBLIC, "pa3q"), { recursive: true });
+  for (const path of [JSON_NAME, ...ROWS, LOG]) writeFileSync(resolve(PUBLIC, path), show(openweights, path));
+  writeFileSync(resolve(PUBLIC, SAMPLE), sampleFrom(show(openweights, LOG).toString("utf8")));
+  console.log(`copied ${JSON_NAME}, ${ROWS.length} rows files, ${LOG} and ${SAMPLE} from openweights ${SHA.slice(0, 8)}`);
+}
+
+function main(args) {
+  if (args.includes("--print-sha")) {
+    console.log(SHA);
+    return;
+  }
+  if (!args.includes("--from-public")) sync(resolve(process.env.OPENWEIGHTS ?? "../openweights"));
+  const text = render(readFileSync(resolve(PUBLIC, JSON_NAME), "utf8"));
+  writeFileSync(OUT, text);
+  console.log(`wrote lib/reuse-data.ts from public/reuse/${JSON_NAME}`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main(process.argv.slice(2));

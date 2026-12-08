@@ -1,0 +1,65 @@
+11-16 06:44:40.832  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=0 turn one: reason=END_OF_TURN generated=12 held=942
+11-16 06:44:57.642  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=0 arm=end read=28 kept=942 prefill=190ms record=
+11-16 06:45:03.357  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=0 arm=reset read=970 kept=0 prefill=4129ms record=
+11-16 06:45:03.357  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=0 same reply=true
+11-16 06:45:08.450  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=1 turn one: reason=END_OF_TURN generated=12 held=942
+11-16 06:45:33.860  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=1 arm=reset read=970 kept=0 prefill=3836ms record=
+11-16 06:45:56.802  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=1 arm=end read=28 kept=942 prefill=189ms record=
+11-16 06:45:56.802  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=1 same reply=true
+11-16 06:46:00.535  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=2 turn one: reason=END_OF_TURN generated=12 held=942
+11-16 06:46:02.181  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=2 arm=end read=28 kept=942 prefill=183ms record=
+11-16 06:46:09.364  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=2 arm=reset read=970 kept=0 prefill=5005ms record=
+11-16 06:46:09.364  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=2 same reply=true
+11-16 06:46:15.235  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=3 turn one: reason=END_OF_TURN generated=12 held=942
+11-16 06:46:40.442  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=3 arm=reset read=970 kept=0 prefill=3617ms record=
+11-16 06:46:46.621  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=3 arm=end read=28 kept=942 prefill=224ms record=
+11-16 06:46:46.621  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=end rep=3 same reply=true
+11-16 06:46:52.969  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=0 turn one: reason=MAX_TOKENS generated=8 held=938
+11-16 06:47:09.759  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=0 arm=budget read=28 kept=938 prefill=175ms record=
+11-16 06:47:15.493  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=0 arm=reset read=966 kept=0 prefill=4074ms record=
+11-16 06:47:15.494  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=0 same reply=false
+11-16 06:47:20.230  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=1 turn one: reason=MAX_TOKENS generated=8 held=938
+11-16 06:47:40.680  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=1 arm=reset read=966 kept=0 prefill=3861ms record=
+11-16 06:48:06.156  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=1 arm=budget read=28 kept=938 prefill=158ms record=
+11-16 06:48:06.156  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=1 same reply=false
+11-16 06:48:09.791  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=2 turn one: reason=MAX_TOKENS generated=8 held=938
+11-16 06:48:11.446  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=2 arm=budget read=28 kept=938 prefill=195ms record=
+11-16 06:48:18.241  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=2 arm=reset read=966 kept=0 prefill=4385ms record=
+11-16 06:48:18.241  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=2 same reply=false
+11-16 06:48:25.003  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=3 turn one: reason=MAX_TOKENS generated=8 held=938
+11-16 06:48:50.287  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=3 arm=reset read=966 kept=0 prefill=3731ms record=
+11-16 06:48:56.510  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=3 arm=budget read=28 kept=938 prefill=164ms record=
+11-16 06:48:56.511  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=budget rep=3 same reply=false
+11-16 06:49:03.754  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=0 turn one: reason=CANCELLED generated=4 held=933
+11-16 06:49:30.489  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=0 arm=cancel read=29 kept=933 prefill=214ms record=
+11-16 06:49:35.797  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=0 arm=reset read=962 kept=0 prefill=3664ms record=
+11-16 06:49:35.797  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=0 same reply=true
+11-16 06:49:40.674  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=1 turn one: reason=CANCELLED generated=4 held=933
+11-16 06:50:01.374  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=1 arm=reset read=962 kept=0 prefill=4047ms record=
+11-16 06:50:27.415  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=1 arm=cancel read=29 kept=933 prefill=242ms record=
+11-16 06:50:27.415  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=1 same reply=true
+11-16 06:50:31.379  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=2 turn one: reason=CANCELLED generated=4 held=933
+11-16 06:50:33.132  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=2 arm=cancel read=29 kept=933 prefill=206ms record=
+11-16 06:50:40.371  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=2 arm=reset read=962 kept=0 prefill=5087ms record=
+11-16 06:50:40.371  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=2 same reply=true
+11-16 06:50:46.171  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=3 turn one: reason=CANCELLED generated=4 held=933
+11-16 06:51:02.515  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=3 arm=reset read=962 kept=0 prefill=4585ms record=
+11-16 06:51:28.713  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=3 arm=cancel read=29 kept=933 prefill=200ms record=
+11-16 06:51:28.713  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=cancel rep=3 same reply=true
+11-16 06:51:32.381  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=0 turn one: reason=END_OF_TURN generated=12 held=942
+11-16 06:51:36.276  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=0 arm=edit read=503 kept=467 prefill=2113ms record=
+11-16 06:52:01.987  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=0 arm=reset read=970 kept=0 prefill=4027ms record=
+11-16 06:52:01.987  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=0 same reply=true
+11-16 06:52:06.491  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=1 turn one: reason=END_OF_TURN generated=12 held=942
+11-16 06:52:22.215  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=1 arm=reset read=970 kept=0 prefill=4089ms record=
+11-16 06:52:50.726  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=1 arm=edit read=503 kept=467 prefill=2207ms record=
+11-16 06:52:50.726  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=1 same reply=true
+11-16 06:52:54.678  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=2 turn one: reason=END_OF_TURN generated=12 held=942
+11-16 06:52:59.892  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=2 arm=edit read=503 kept=467 prefill=3025ms record=
+11-16 06:53:26.288  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=2 arm=reset read=970 kept=0 prefill=4621ms record=
+11-16 06:53:26.288  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=2 same reply=true
+11-16 06:53:30.420  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=3 turn one: reason=END_OF_TURN generated=12 held=942
+11-16 06:53:56.168  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=3 arm=reset read=970 kept=0 prefill=4098ms record=
+11-16 06:54:24.047  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=3 arm=edit read=503 kept=467 prefill=2194ms record=
+11-16 06:54:24.047  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf case=edit rep=3 same reply=true
+11-16 06:54:24.047  6763  6780 I ReuseBoundary: boundary Llama-3.2-1B-Instruct-Q4_0.gguf done: /storage/emulated/0/Android/data/io.github.alpharomercoma.openweights.core.engine.test/files/eval-results/Llama-3.2-1B-Instruct-Q4_0.boundary.jsonl
