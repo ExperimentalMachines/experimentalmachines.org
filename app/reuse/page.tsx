@@ -224,7 +224,10 @@ export default function Reuse() {
                   </A>{" "}
                   export and its <A href={file(ET_REPO, ET_REV, "tokenizer.json")}>tokenizer.json</A>, both from the{" "}
                   <A href={tree(ET_REPO, ET_REV)}>{ET_REPO}</A> repository on Hugging Face, together with <code>-e temperature 0</code>, without which the
-                  test fails.
+                  test fails. The app finds the tokenizer by its file name, not through <code>-e tokenizer</code>: put it in the same folder as the .pte
+                  and rename it to the model&apos;s name with <code>.tokenizer.json</code> in place of <code>.pte</code>, here{" "}
+                  <code className="break-all">LFM2.5-1.2B-Instruct-8da4w-gptq-4k.tokenizer.json</code>. Otherwise the test stops with &ldquo;has no
+                  tokenizer beside it&rdquo;.
                 </li>
                 <li>
                   <code>eval/WarmPrefixEval</code>, for llama.cpp. Run it with <code>-e gguf &lt;path&gt;</code> for the model on the phone, or the test is
