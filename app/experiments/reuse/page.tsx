@@ -42,6 +42,9 @@ const tree = (repo: string, rev: string) => `${HF}/${repo}/tree/${rev}`;
 const file = (repo: string, rev: string, path: string) => `${HF}/${repo}/resolve/${rev}/${path}`;
 const DL_SCRIPT = `${reuseSource.repo}/blob/${reuseSource.sha}/tools/mediatek/phone/dl.sh`;
 const OUTPUT = "/sdcard/Android/data/io.github.alpharomercoma.openweights.core.engine.test/files/eval-results/";
+// The write-up of the talk's two reply-ending cases, on openweights main at the same commit.
+const REPLY_END =
+  "https://github.com/ExperimentalMachines/openweights/blob/112e5a253ca54f00c76e89ca0fed093bfab48ba8/docs/research/reply-end-and-reuse.md";
 // openweights main at the commit that added the README's USB steps (10 December 2026).
 const USB_STEPS =
   "https://github.com/ExperimentalMachines/openweights/blob/112e5a253ca54f00c76e89ca0fed093bfab48ba8/tools/snapdragon/results/2026-11-16-reuse-boundary/README.md#run-it-yourself";
@@ -310,6 +313,13 @@ export default function Reuse() {
               <p className="mt-2 text-sm text-ink-soft">To summarise your own run, point it at your .boundary.jsonl file instead.</p>
             </li>
           </ol>
+          <p className="mt-8 max-w-3xl leading-7">
+            Two cases from the talk are not part of this test, because each needs its own export and hardware: Qwen3 replies that the runtime ended
+            on &ldquo;!&rdquo;, so the next turn read the whole chat again (<A href={`${REPLY_END}#qwen3-int8-int4-the-runtimes-end-token-was-`}>the Qwen3
+            finding</A>), and MediaTek&apos;s NPU, which stopped on a real end marker without passing it on (
+            <A href={`${REPLY_END}#mediateks-npu-a-real-end-that-the-engine-did-not-believe`}>the MediaTek finding</A>). Both are written up in
+            openweights, with their runs and the fixes.
+          </p>
         </Section>
     </main>
   );
