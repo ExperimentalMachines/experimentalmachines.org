@@ -42,6 +42,9 @@ const tree = (repo: string, rev: string) => `${HF}/${repo}/tree/${rev}`;
 const file = (repo: string, rev: string, path: string) => `${HF}/${repo}/resolve/${rev}/${path}`;
 const DL_SCRIPT = `${reuseSource.repo}/blob/${reuseSource.sha}/tools/mediatek/phone/dl.sh`;
 const OUTPUT = "/sdcard/Android/data/io.github.alpharomercoma.openweights.core.engine.test/files/eval-results/";
+// openweights main at the commit that added the README's USB steps (10 December 2026).
+const USB_STEPS =
+  "https://github.com/ExperimentalMachines/openweights/blob/112e5a253ca54f00c76e89ca0fed093bfab48ba8/tools/snapdragon/results/2026-11-16-reuse-boundary/README.md#run-it-yourself";
 const ET_PTE = "LFM2.5-1.2B-Instruct-8da4w-gptq-4k.pte";
 const ET_TOK = "LFM2.5-1.2B-Instruct-8da4w-gptq-4k.tokenizer.json";
 const LLAMA_GGUF = "Llama-3.2-1B-Instruct-Q4_0.gguf";
@@ -295,8 +298,9 @@ export default function Reuse() {
                 </li>
               </ul>
               <p className="mt-2 text-sm text-ink-soft">
-                These settings are the ones we ran on Test Lab on 9 December 2026: a Galaxy S25 Ultra, all three columns passed. The same APK and
-                arguments should also run on your own phone over USB with adb, but we have not tested that yet.
+                These settings are the ones we ran on Test Lab on 9 December 2026: a Galaxy S25 Ultra, all three columns passed. To run the same
+                APK and arguments on your own phone over USB, the openweights README has the adb steps (<A href={USB_STEPS}>Run it yourself</A>);
+                we have not run those ourselves yet.
               </p>
             </li>
             <li>
