@@ -85,6 +85,34 @@ const FTL = [
   `  --other-files "$D/${LFM_GGUF}=models/${LFM_GGUF}"`,
 ].join("\n");
 
+// The USB steps from the openweights README ("Run it yourself", at USB_STEPS), filled in with this page's three models.
+const USB = [
+  "./gradlew :core:engine:assembleDebugAndroidTest",
+  "adb install -r -t core/engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk",
+  "adb shell mkdir -p /data/local/tmp/openweights",
+  "",
+  "P=io.github.alpharomercoma.openweights.core.engine",
+  "R=$P.test/androidx.test.runner.AndroidJUnitRunner",
+  "D=/data/local/tmp/openweights",
+  "",
+  "# ExecuTorch, LFM2.5 (greedy)",
+  `adb push models/${ET_PTE} models/${ET_TOK} $D/`,
+  "adb shell am instrument -w -r -e class $P.ExecuTorchOnDeviceTest#reuseBoundaries \\",
+  `  -e temperature 0 -e pte $D/${ET_PTE} -e tokenizer $D/${ET_TOK} $R`,
+  "",
+  "# llama.cpp, Llama 3.2 (full attention)",
+  `adb push models/${LLAMA_GGUF} $D/`,
+  `adb shell am instrument -w -r -e class $P.eval.WarmPrefixEval#reuseBoundaries -e gguf $D/${LLAMA_GGUF} $R`,
+  "",
+  "# llama.cpp, LFM2.5 (hybrid)",
+  `adb push models/${LFM_GGUF} $D/`,
+  `adb shell am instrument -w -r -e class $P.eval.WarmPrefixEval#reuseBoundaries -e gguf $D/${LFM_GGUF} $R`,
+  "",
+  "mkdir -p results",
+  "adb pull /sdcard/Android/data/$P.test/files/eval-results results/",
+  "python3 tools/snapdragon/results/2026-11-16-reuse-boundary/boundary.py results/eval-results/*.boundary.jsonl",
+].join("\n");
+
 const A = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <a href={href} target="_blank" rel="noreferrer" className="text-blue hover:text-blue-deep">
     {children}
@@ -301,10 +329,15 @@ export default function Reuse() {
                 </li>
               </ul>
               <p className="mt-2 text-sm text-ink-soft">
-                These settings are the ones we ran on Test Lab on 9 December 2026: a Galaxy S25 Ultra, all three columns passed. To run the same
-                APK and arguments on your own phone over USB, the openweights README has the adb steps (<A href={USB_STEPS}>Run it yourself</A>);
-                we have not run those ourselves yet.
+                These settings are the ones we ran on Test Lab on 9 December 2026: a Galaxy S25 Ultra, all three columns passed.
               </p>
+              <p className="mt-4">
+                Or on your own phone over USB: an arm64 phone on Android 12 or later with USB debugging allowed. Wake and unlock it and keep the
+                screen on, because a sleeping phone slows the timings. On Windows, run these inside WSL, because some file names in the repo contain
+                a colon. These are the adb steps from the openweights README (<A href={USB_STEPS}>Run it yourself</A>), with this page&apos;s three
+                models filled in. We have not run them ourselves yet.
+              </p>
+              <CopyBlock label="USB commands" text={USB} />
             </li>
             <li>
               Summarise the rows with <A href={`${reuseSource.repo}/blob/${reuseSource.sha}/${reuseSource.dir}/boundary.py`}>boundary.py</A> (Python 3),
