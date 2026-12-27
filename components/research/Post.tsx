@@ -12,7 +12,8 @@ import { talks } from "@/lib/talks";
 
 // The one frame every research post and conference talk sits in: a banner, a title and one sentence from
 // the feed, then the same sections in the same order. A study has What we found, The results, How we ran it,
-// Limits and Sources. A talk has The talk, The evidence, Where and when, and Watch and read. Both end on Keep
+// Limits and Sources. The newest shape, /experiments/kv-cache-apps/ first, opens with a short Preamble instead and goes
+// straight to The results. A talk has The talk, The evidence, Where and when, and Watch and read. Both end on Keep
 // reading. A reader who has learned one page can find their way around the next, and a long post is kept to
 // the same shape as a short one by folding its detail into More. Sizes live here and nowhere else.
 
@@ -147,6 +148,28 @@ export const P = ({ children }: { children: React.ReactNode }) => <p className={
 export const Note = ({ children }: { children: React.ReactNode }) => <p className={`mt-4 ${measure} text-sm leading-6 text-ink-soft`}>{children}</p>;
 
 export const H4 = ({ children }: { children: React.ReactNode }) => <h4 className="display text-xl leading-snug">{children}</h4>;
+
+// The opening of a post, before any chart: why we did it, how, and what we found, each short enough to read in one
+// breath. Terms, method and caveats wait until after the results.
+export function Preamble({ why, how, found }: { why: React.ReactNode; how: React.ReactNode; found: { lead: string; line: React.ReactNode }[] }) {
+  return (
+    <section id="findings" aria-label="In short" className={`mt-10 border-t border-rule pt-8 ${anchor}`}>
+      <Rows>
+        <Row label="Why">{why}</Row>
+        <Row label="How">{how}</Row>
+        <Row label="What we found">
+          <ul className="space-y-1.5">
+            {found.map((f) => (
+              <li key={f.lead}>
+                <span className="font-medium text-ink">{f.lead}</span> {f.line}
+              </li>
+            ))}
+          </ul>
+        </Row>
+      </Rows>
+    </section>
+  );
+}
 
 // Each finding on its own line of the page: what we found on the left, the evidence beside it.
 export function Findings({ items }: { items: { headline: React.ReactNode; line: React.ReactNode }[] }) {

@@ -20,6 +20,12 @@ To add a research post: add its entry to `lib/studies.ts` (title, date, one-sent
 
 Every research post lives at `/experiments/<slug>`, and `lib/studies.ts` lists them newest first for `/experiments` and the homepage: each post's cover is computed there from its own data module, so a cover cannot drift from its page. Old addresses under `/openweights`, `/asic` and `/gguf` stay as pages that forward, and so does every post's address under `/research`, where the posts lived until November 2026 (`app/research/[slug]/page.tsx` lists them). `/asic/`, `/gguf/` and `/research/` themselves forward to `/experiments/`, and `/executorch/` to `/execupack/`. `/experiments/trainium-inferentia` reads `lib/neuron.ts`. The posts `/experiments/mi300x-h200`, `/experiments/m5-x2-elite`, `/experiments/8-elite-dimensity` and `/experiments/local-copilot` are short versions of reports kept in their own repositories, and read `lib/hardware-studies.ts`. Every value is copied from a published report.
 
+`/experiments/kv-cache-apps`, the 8-bit KV cache inside ExecuServe and OpenWeights, reads `lib/kv-apps-data.ts`, generated from the study's raw phone records and committed because CI builds without that checkout; `lib/kv-apps.ts` derives what each figure shows. Re-run it if the records change:
+
+```sh
+KVSTUDY=../execupack-kvstudy/work/kvstudy node scripts/build-kv-apps-data.mjs
+```
+
 The `/experiments/a100-quantization` page reads two generated modules, both from OpenGrad at the `study-001` tag. `lib/gguf.ts` (`scripts/build-gguf-data.mjs`) carries the BF16 GGUF and the nine llama.cpp quantizations on one A100. `lib/gguf-bf16.ts` (`scripts/build-gguf-bf16-data.mjs`) joins that BF16 GGUF against the same weights served by vLLM on an H200, for the engine-comparison section. Neither is edited by hand:
 
 ```bash

@@ -119,7 +119,7 @@ export default function KvCache() {
   return (
     <Post
       href={href}
-      related={["/experiments/window/", "/experiments/prefill-decode/", "/experiments/decode-stall/"]}
+      related={["/experiments/kv-cache-apps/", "/experiments/window/", "/experiments/prefill-decode/"]}
       sources={[
         { label: "ExecuTorch's 8-bit cache", href: kvLinks.int8Cache },
         { label: "Vulkan attention (SDPA.cpp)", href: kvLinks.sdpa },
@@ -256,7 +256,15 @@ export default function KvCache() {
           id="cpu-drift"
           title="Against the original model, mostly no clear change"
           lede="Did the 8-bit file's predictions end up closer to the original model's than the 32-bit file's did, or further from them? One cell per model and point in the text."
-          note={`“No clear change” means the change is within how much it varies from position to position and book to book (its 95% interval includes zero). The percentage is the change as a share of how far the 32-bit file already was from the original: both files sit ${range(cpuKlSpan, (x) => x.toFixed(2))} away from it (KL), mostly because of the 4-bit weights, and the cache moved that by ${signed(cpuChangeSpan[0])} to ${signed(cpuChangeSpan[1])}. One result we cannot explain: on 141 short questions from the app, the 8-bit file's first token came closer to the original for Llama, LFM2.5 and Qwen3 (Llama: ${llamaApp.worse} questions worse by 0.1, ${llamaApp.better} better), which is surprising for a cache that only loses precision. Until we know why, it counts neither way.`}
+          note={
+            <>
+              {`“No clear change” means the change is within how much it varies from position to position and book to book (its 95% interval includes zero). The percentage is the change as a share of how far the 32-bit file already was from the original: both files sit ${range(cpuKlSpan, (x) => x.toFixed(2))} away from it (KL), mostly because of the 4-bit weights, and the cache moved that by ${signed(cpuChangeSpan[0])} to ${signed(cpuChangeSpan[1])}. One result we cannot explain: on 141 short questions from the app, the 8-bit file's first token came closer to the original for Llama, LFM2.5 and Qwen3 (Llama: ${llamaApp.worse} questions worse by 0.1, ${llamaApp.better} better), which is surprising for a cache that only loses precision. It counts neither way:`}{" "}
+              <Go href="/experiments/kv-cache-apps/#machines" className={link}>
+                run again on a PC
+              </Go>
+              , with the same files, the 8-bit file was no closer for any of the three.
+            </>
+          }
         >
           <VerdictGrid
             columns={DEPTHS.map((d) => `${depthLabel(d)} tokens in, ${d === 32500 ? "32k" : "8k"} file`)}
@@ -632,7 +640,11 @@ export default function KvCache() {
             writing speeds within 0.6%.
           </Row>
           <Row label="Not the app">
-            Everything ran through a test harness on the app&apos;s library, not the app&apos;s own chat runner.
+            Everything ran through a test harness on the app&apos;s library, not the app&apos;s own chat runner.{" "}
+            <Go href="/experiments/kv-cache-apps/" className={link}>
+              A later study
+            </Go>{" "}
+            ran the same four models in two apps: the 8-bit cache was still faster, by less.
           </Row>
           <Row label="The 16-bit failure">
             One model and one book. Qwen3 has no 32k GPU file: its export was killed on the build machine, most likely for lack of memory.

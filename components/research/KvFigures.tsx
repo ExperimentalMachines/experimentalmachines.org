@@ -263,7 +263,8 @@ export function CountGrid({ caption, columns, rows, empty }: { caption: string; 
   );
 }
 
-export type BarRow = { label: string; value: number; shown: string; detail?: string; tone?: keyof typeof tones };
+// missing: said in place of the bar, for a pair with nothing to compare.
+export type BarRow = { label: string; value: number; shown: string; detail?: string; tone?: keyof typeof tones; missing?: string };
 
 // Small multiples: one panel per group (a model), one bar per row (a point in the text), the value highlighted at the
 // bar's end and what it comes from under it. Panels sit two across from md up and stack on a phone, so no panel is
@@ -288,6 +289,9 @@ export function Bars({ caption, groups, max, labelWidth = "3.25rem" }: { caption
                 return (
                   <li key={r.label} className="grid items-center gap-x-3" style={{ gridTemplateColumns: `${labelWidth} minmax(0, 1fr)` }}>
                     <span className="text-xs leading-5 text-ink-soft">{r.label}</span>
+                    {r.missing ? (
+                      <p className="text-sm leading-6 text-ink-soft">{r.missing}</p>
+                    ) : (
                     <div className="flex min-w-0 items-center gap-2">
                       <span
                         className="relative h-2.5 shrink-0 rounded-full"
@@ -298,7 +302,8 @@ export function Bars({ caption, groups, max, labelWidth = "3.25rem" }: { caption
                       </span>
                       <Change text={r.shown} tone={tone} small />
                     </div>
-                    {r.detail && <p className="col-start-2 -mt-1 text-xs tabular-nums text-ink-soft">{r.detail}</p>}
+                    )}
+                    {r.detail && <p className="col-start-2 text-xs tabular-nums text-ink-soft">{r.detail}</p>}
                   </li>
                 );
               })}
@@ -310,8 +315,8 @@ export function Bars({ caption, groups, max, labelWidth = "3.25rem" }: { caption
   );
 }
 
-// Which files load: per file, a bar for a size that may explain it and a badge saying what happened.
-export function LoadRows({ rows, max, unit }: { rows: { label: string; detail: string; value: number; shown: string; loads: boolean; note?: string }[]; max: number; unit: string }) {
+// Which files load: per file, a bar for a size that may explain it and a badge saying what happened, in the post's words.
+export function LoadRows({ rows, max, unit, words = ["Loads", "Aborts"] }: { words?: [string, string]; rows: { label: string; detail: string; value: number; shown: string; loads: boolean; note?: string }[]; max: number; unit: string }) {
   return (
     <ChartCard>
       <ul className="divide-y divide-rule">
@@ -323,7 +328,7 @@ export function LoadRows({ rows, max, unit }: { rows: { label: string; detail: s
                 <p className="text-xs leading-5 text-ink-soft">{r.detail}</p>
               </div>
               <span className="md:hidden">
-                <Change text={r.loads ? "Loads" : "Aborts"} tone={r.loads ? "good" : "bad"} small />
+                <Change text={words[r.loads ? 0 : 1]} tone={r.loads ? "good" : "bad"} small />
               </span>
             </div>
             <div className="flex min-w-0 items-center gap-2">
@@ -337,12 +342,63 @@ export function LoadRows({ rows, max, unit }: { rows: { label: string; detail: s
               </span>
             </div>
             <span className="hidden md:block">
-              <Change text={r.loads ? "Loads" : "Aborts"} tone={r.loads ? "good" : "bad"} small />
+              <Change text={words[r.loads ? 0 : 1]} tone={r.loads ? "good" : "bad"} small />
             </span>
             {r.note && <p className="text-xs leading-5 text-ink-soft md:col-span-3 md:col-start-2 md:-mt-1">{r.note}</p>}
           </li>
         ))}
       </ul>
+    </ChartCard>
+  );
+}
+
+export type Cell = { change?: string; tone?: keyof typeof tones; lines?: string[] } | null;
+
+// Rows of models against any set of columns (windows, machines): in each cell the answer, highlighted, over what it comes
+// from. Laid out like VerdictGrid: on a phone each model heads its own cells, three across, each naming its column.
+const across = {
+  2: "grid grid-cols-2 gap-2 sm:grid-cols-[9rem_repeat(2,minmax(0,1fr))]",
+  5: "grid grid-cols-3 gap-2 sm:grid-cols-[7rem_repeat(5,minmax(0,1fr))]",
+} as const;
+export function CellGrid({ caption, columns, rows, empty }: { caption?: string; columns: string[]; rows: { label: string; cells: Cell[] }[]; empty?: string }) {
+  const grid = across[columns.length as keyof typeof across];
+  return (
+    <ChartCard>
+      {caption && <p className="text-sm text-ink-soft">{caption}</p>}
+      <div className={`mt-3 hidden text-xs text-ink-soft sm:grid ${grid}`}>
+        <span />
+        {columns.map((c) => (
+          <span key={c}>{c}</span>
+        ))}
+      </div>
+      <div className="mt-3 space-y-4 sm:mt-2 sm:space-y-2">
+        {rows.map((r) => (
+          <div key={r.label} className={grid}>
+            <p className={`${columns.length === 2 ? "col-span-2" : "col-span-3"} self-center text-sm font-medium leading-5 sm:col-span-1 sm:font-normal`}>{r.label}</p>
+            {r.cells.map((c, i) => (
+              <div key={i} className="min-w-0 rounded-lg border border-rule bg-white px-2.5 py-2">
+                <p className="text-[11px] leading-4 text-ink-soft sm:hidden">{columns[i]}</p>
+                {c ? (
+                  <>
+                    {c.change && (
+                      <p className="mt-0.5">
+                        <Change text={c.change} tone={c.tone ?? "good"} small />
+                      </p>
+                    )}
+                    {c.lines?.map((l) => (
+                      <p key={l} className="mt-1 text-xs leading-4 tabular-nums text-ink-soft">
+                        {l}
+                      </p>
+                    ))}
+                  </>
+                ) : (
+                  <p className="mt-0.5 text-xs leading-5 text-ink-soft">{empty}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     </ChartCard>
   );
 }

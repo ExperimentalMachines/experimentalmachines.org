@@ -12,6 +12,7 @@ import { windowCells } from "@/lib/openweights-window";
 import { threadMatrix } from "@/lib/decode-stall-data";
 import { pdModels, pdStall, ranked } from "@/lib/prefill-decode";
 import { mtkModels, mtkRun, promptShares, rateRatio, ratioText, sdModels, sdShared, sdTwins } from "@/lib/prefill-decode-mtk";
+import { appsCover } from "@/lib/kv-apps";
 import { coverBars, coverTop } from "@/lib/kv-cache";
 import { change, models as quantModels, sizes } from "@/lib/quant";
 
@@ -118,6 +119,24 @@ const thousands = (x: number) => Math.round(x).toLocaleString("en-US");
 const agentsOk = rtxCapacity.find((r) => r.agents === 8)!;
 
 export const studies: Study[] = [
+  {
+    href: "/experiments/kv-cache-apps/",
+    authors: ["Alpha Romer Coma"],
+    title: "The 8-bit KV cache in two Android apps",
+    date: "19 to 26 December 2026",
+    project: "OpenWeights",
+    line: "Does an 8-bit cache make a chat model faster inside real apps, and does the model still find what it read?",
+    // What Qwen3 held in ExecuServe at a 32k window with each cache, by Android's own count of the app.
+    hook: `${appsCover.b.toFixed(1)} GB`,
+    hookLabel: "of memory for Qwen3 1.7B at a 32k window with an 8-bit cache. With a 32-bit one, Android closed the app",
+    viz: {
+      kind: "bars",
+      rows: [
+        { label: "32-bit cache", value: appsCover.a, shown: `${appsCover.a.toFixed(1)} GB, killed` },
+        { label: "8-bit cache", value: appsCover.b, shown: `${appsCover.b.toFixed(1)} GB`, on: true },
+      ],
+    },
+  },
   {
     href: "/experiments/rtn-gptq-awq/",
     authors: ["Alpha Romer Coma"],
