@@ -12,8 +12,10 @@ export const appLinks = {
   int8Cache: "https://github.com/pytorch/executorch/blob/v1.6.0/examples/models/llama/source_transformation/custom_kv_cache.py",
   execuserve: "https://github.com/ExperimentalMachines/execuserve",
   openweights: "https://github.com/ExperimentalMachines/openweights",
-  llama: "https://huggingface.co/experimentalmachines/Llama-3.2-1B-Instruct-q8kv-ExecuTorch",
-  lfm: "https://huggingface.co/experimentalmachines/LFM2.5-1.2B-Instruct-q8kv-ExecuTorch",
+  // q8kv finds every model's 8-bit-cache files, this study's four included; f32kv finds only this study's 32-bit ones.
+  // The Hub's search matches whole name parts, so one link cannot find both sets.
+  files8: "https://huggingface.co/models?author=experimentalmachines&search=q8kv",
+  files32: "https://huggingface.co/models?author=experimentalmachines&search=f32kv",
   // The load check counts an 8-bit cache at its own size from 0.1.4 on.
   loadCheck: "https://github.com/ExperimentalMachines/execuserve/pull/6",
   gsm8k: "https://huggingface.co/datasets/openai/gsm8k",

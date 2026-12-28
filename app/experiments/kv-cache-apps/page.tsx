@@ -61,7 +61,7 @@ const found: { lead: string; line: string }[] = [
   { lead: "Reading the prompt gains less.", line: `From ${percent(readSpan(...WINDOWS)[0])} slower to ${percent(readSpan(...WINDOWS)[1])} faster.` },
   { lead: "Memory falls.", line: `Qwen3 needs ${savedMost.toFixed(1)} GB less at 16k. At 32k it runs only with the 8-bit cache.` },
   { lead: "Recall is level.", line: `Asked for one fact from a long list, the models got ${recallTotal.a} of ${recallTotal.of} right with 32 bits and ${recallTotal.b} with 8.` },
-  { lead: "Two models shipped.", line: "The 8-bit files of Llama 3.2 1B and LFM2.5 1.2B are public. Qwen3's and Gemma 3's failed our checks." },
+  { lead: "Every file is public.", line: "With the 8-bit cache, Llama 3.2 1B and LFM2.5 1.2B passed our checks. Qwen3 and Gemma 3 did not." },
 ];
 
 export default function KvCacheApps() {
@@ -71,8 +71,8 @@ export default function KvCacheApps() {
       related={["/experiments/kv-cache/", "/experiments/window/", "/experiments/rtn-gptq-awq/"]}
       sources={[
         { label: "This page's numbers, as data", href: appLinks.data },
-        { label: "Llama 3.2 1B, 8-bit cache", href: appLinks.llama },
-        { label: "LFM2.5 1.2B, 8-bit cache", href: appLinks.lfm },
+        { label: "Our CPU files with the 8-bit cache, these four models included", href: appLinks.files8 },
+        { label: "This study's files with the 32-bit cache", href: appLinks.files32 },
         { label: "ExecuServe", href: appLinks.execuserve },
         { label: "OpenWeights", href: appLinks.openweights },
         { label: "ExecuTorch's 8-bit cache", href: appLinks.int8Cache },
@@ -271,7 +271,7 @@ export default function KvCacheApps() {
           id="machines"
           title="The first study's odd score, on a second machine"
           lede={`In the first study, three 8-bit files came closer to the original model on the first token of the reply to ${qwen.of} short questions, which a rougher cache should not do. We asked again on a PC. The number is the change in KL divergence, how far apart two models' predictions are: below zero is closer.`}
-          note="It did not repeat, so it is not something the 8-bit cache does by itself. Why the two machines differ, we do not know. Qwen3 broke our publishing rule on the PC, an average change of at most +0.10, so its 8-bit files stay unpublished."
+          note="It did not repeat, so it is not something the 8-bit cache does by itself. Why the two machines differ, we do not know. Qwen3 broke our publishing rule on the PC, an average change of at most +0.10. Its 8-bit files are public as part of this study, with the gap stated beside them."
         >
           <CellGrid
             columns={["Snapdragon phone", "PC"]}
@@ -414,7 +414,7 @@ export default function KvCacheApps() {
                 right={[1, 2]}
                 rows={kvApps.raised.map((r) => [`${r.cache} cache`, r.released!.toFixed(1), r.raised!.toFixed(1)])}
               />
-              <Note>We publish no CPU file of Gemma 3 to compare with. The second table is one prompt for each cache.</Note>
+              <Note>Gemma 3 has no standard CPU release to compare with. The second table is one prompt for each cache.</Note>
             </More>
           </div>
         </div>
@@ -475,7 +475,7 @@ export default function KvCacheApps() {
             <Go href="/execupack/#checks" className={link}>
               a few short prompts
             </Go>
-            . Gemma 3 fails this with either cache.
+            . Gemma 3 fails this with either cache, so its files are public only as part of this study.
           </Row>
         </Rows>
       </Section>
