@@ -41,7 +41,7 @@ export const targets = [
   { key: "xnnpack", label: "CPU", detail: "XNNPACK" },
   { key: "vulkan", label: "GPU", detail: "Vulkan" },
   { key: "qnn", label: "Qualcomm NPU", detail: "SM8750" },
-  { key: "mtk", label: "MediaTek NPU", detail: "MT6991" },
+  { key: "mtk", label: "MediaTek NPU", detail: "MT6991, MT6989" },
 ] as const;
 
 // Rows shown before "all models", and the two that appear elsewhere on the page.

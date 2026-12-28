@@ -29,6 +29,7 @@ import {
 } from "@/lib/execupack";
 import { type PublishedRepo, publishedAsOf, publishedRepos } from "@/lib/execupack-published";
 import { links, projects } from "@/lib/home";
+import { savedMost, writeAll } from "@/lib/kv-apps";
 
 const description =
   "ExecuPack builds small open models into ExecuTorch files for phone CPUs, GPUs and Qualcomm and MediaTek NPUs and publishes them on Hugging Face. Every CPU file is checked against the model it came from before it ships.";
@@ -64,13 +65,13 @@ function possible(family: Family, backend: BackendKey, source: string | null) {
   return s.kind === "upstream" || s.kind === "patched";
 }
 
-// The chip an NPU column is built for, named in its header; a build for another chip says so in its cell.
+// The chip Qualcomm's column is built for, named in its header; a build for another chip says so in its cell.
+// MediaTek's files are built for two chips with different recipes, so each of its cells lists the windows per chip.
 const usualChip = (backend: BackendKey) => {
   const chips = publishedRepos.flatMap((r) => buildsOf(r, backend).map((b) => b.chip));
   return chips.sort((a, b) => chips.filter((c) => c === b).length - chips.filter((c) => c === a).length)[0] ?? "";
 };
 const qnnChip = usualChip("qnn");
-const mtkChip = usualChip("mtk");
 
 // The windows each target is built at: the tiers, MediaTek's 512 too, and any other window a published file has.
 const slotsFor = (key: TargetKey) =>
@@ -82,7 +83,7 @@ const targets: FinderTarget[] = [
   { key: "xnnpack", label: "CPU", detail: "XNNPACK, any phone", slots: slotsFor("xnnpack") },
   { key: "vulkan", label: "GPU", detail: "Vulkan, any Vulkan GPU", slots: slotsFor("vulkan") },
   { key: "qnn", label: "Qualcomm NPU", detail: `${qnnChip} only`, slots: slotsFor("qnn") },
-  { key: "mtk", label: "MediaTek NPU", detail: `${mtkChip} only`, slots: slotsFor("mtk") },
+  { key: "mtk", label: "MediaTek NPU", detail: "MT6991 or MT6989", slots: slotsFor("mtk") },
 ];
 const targetLabel = (key: BackendKey) => targets.find((t) => t.key === key)?.label ?? backends.find((b) => b.key === key)!.name;
 
@@ -93,10 +94,16 @@ function finderCell(repo: PublishedRepo, key: TargetKey): FinderCell {
   const builds = buildsOf(repo, key);
   if (builds.length) {
     const windows = [...new Set(builds.flatMap((b) => b.windows))].sort((a, b) => a - b);
-    const npu = key === "qnn" || key === "mtk";
-    const usual = key === "qnn" ? qnnChip : mtkChip;
-    const odd = [...new Set(builds.map((b) => (npu ? b.chip : b.recipe)).filter((x) => x && x !== (npu ? usual : usualRecipe)))];
-    return { kind: "built", windows, detail: odd.length ? odd.join(", ") : undefined };
+    const qnn = key === "qnn";
+    const odd = key === "mtk" ? [] : [...new Set(builds.map((b) => (qnn ? b.chip : b.recipe)).filter((x) => x && x !== (qnn ? qnnChip : usualRecipe)))];
+    const small = builds.find((b) => b.cache);
+    return {
+      kind: "built",
+      windows,
+      detail: odd.length ? odd.join(", ") : undefined,
+      chips: key === "mtk" ? builds.map((b) => ({ chip: b.chip!, windows: b.windows })).sort((a, b) => b.chip.localeCompare(a.chip)) : undefined,
+      cache8: small && { windows: small.windows, href: hf(small.repo!) },
+    };
   }
   if (withheld[repo.name]?.[key]) return { kind: "withheld" };
   return possible(familyOf(repo), key, repo.source) ? { kind: "todo" } : { kind: "none" };
@@ -117,7 +124,10 @@ const finderRows: FinderRow[] = sortedRepos.map((r) => ({
 const buildCount = publishedRepos.reduce((n, r) => n + r.builds.reduce((m, b) => m + b.windows.length, 0), 0);
 const punchRows = sortedRepos.map((r) => ({
   name: r.name,
-  lit: targets.map((t) => buildsOf(r, t.key).flatMap((b) => b.windows)),
+  lit: [
+    ...targets.map((t) => buildsOf(r, t.key).filter((b) => !b.cache).flatMap((b) => b.windows)),
+    buildsOf(r, "xnnpack").filter((b) => b.cache).flatMap((b) => b.windows),
+  ],
 }));
 const modelsFor = (key: TargetKey) => publishedRepos.filter((r) => buildsOf(r, key).length > 0).length;
 
@@ -229,7 +239,7 @@ export default function ExecuPackPage() {
     {
       key: "xnnpack" as const,
       name: "XNNPACK",
-      body: "Runs on any arm64 Android phone, and both apps load it, except LFM3's until they have its chat template. Linear layers hold int4 weights solved with GPTQ, except in two small models that keep fp32 ones, and activations are quantized to int8 as it runs. The file to start with on any phone.",
+      body: "Runs on any arm64 Android phone, and both apps load it, except LFM3's until they have its chat template. Every model comes with a 32-bit KV cache and with an 8-bit one. Linear layers hold int4 weights solved with GPTQ, except in two small models that keep fp32 ones, and activations are quantized to int8 as it runs. The file to start with on any phone.",
     },
     {
       key: "vulkan" as const,
@@ -243,8 +253,8 @@ export default function ExecuPackPage() {
     },
     {
       key: "mtk" as const,
-      name: `NeuroPilot, ${mtkChip}`,
-      body: `Compiled for the ${mtkChip} (Dimensity 9400, 9500s) and loads only there, in ExecuServe. The files keep 8-bit weights (A16W8), not the 4-bit ones of MediaTek's stock recipe, whose KL divergence from fp32 measured about 110 times higher (0.75 against 0.0068, LFM2.5-1.2B at a 4k window). LFM2.5-1.2B at 2k runs with the NPU reading the prompt and the CPU writing the reply.`,
+      name: "NeuroPilot, MT6991 and MT6989",
+      body: "Compiled for one chip, and loads only there. The MT6991 files (Dimensity 9400, 9500s) load in ExecuServe and keep 8-bit weights (A16W8), not the 4-bit ones of MediaTek's stock recipe, whose KL divergence from fp32 measured about 110 times higher (0.75 against 0.0068, LFM2.5-1.2B at a 4k window). LFM2.5-1.2B at 2k runs with the NPU reading the prompt and the CPU writing the reply. The MT6989 files (Dimensity 9300) hold 4-bit weights solved with GPTQ and an 8-bit KV cache. They ran on a Galaxy Tab S10 Ultra in ExecuTorch's runner, and are not yet tested in our apps.",
     },
   ];
 
@@ -277,14 +287,17 @@ export default function ExecuPackPage() {
               <Action href={execupackLinks.repo}>Source on GitHub</Action>
             </Actions>
             <p className="mt-6 text-sm text-ink-soft">
-              Built with ExecuTorch {executorchVersion}, the version both apps ship. Listing as of {date(publishedAsOf, "long")}.
+              Built with ExecuTorch {executorchVersion}, and run by the 1.6.0 both apps ship. Listing as of {date(publishedAsOf, "long")}.
             </p>
           </div>
           <Punchcard
             builds={buildCount}
             models={publishedRepos.length}
             rows={punchRows}
-            groups={targets.map((t, i) => ({ label: ["CPU", "GPU", "Qualcomm", "MediaTek"][i], slots: t.slots }))}
+            groups={[
+              ...targets.map((t, i) => ({ label: ["CPU", "GPU", "Qualcomm", "MediaTek"][i], slots: t.slots })),
+              { label: "CPU, 8-bit", slots: targets[0].slots },
+            ]}
           />
         </div>
       </section>
@@ -293,7 +306,7 @@ export default function ExecuPackPage() {
         id="models"
         tint
         title="Find a model"
-        lede="Pick a target to keep only the models built for it. A name opens its repository on Hugging Face, with a folder per target and the tokenizer at its root."
+        lede="Pick a target to keep only the models built for it. A name opens its repository on Hugging Face, with a folder per target and the tokenizer at its root. Under a CPU cell, 8-bit cache opens the same model with the smaller cache, in a repository of its own."
       >
         <WindowKey slots={windowSlots} />
         <div className="mt-8">
@@ -319,6 +332,22 @@ export default function ExecuPackPage() {
             </li>
           ))}
         </ul>
+        <div id="cache" className="mt-12 max-w-3xl scroll-mt-28 lg:scroll-mt-16">
+          <h3 className={h3}>CPU: 8-bit or 32-bit KV cache</h3>
+          <p className="mt-2 leading-7 text-ink-soft">
+            Take the 8-bit file for a long conversation or a phone short of memory. On our test phone, with the window nearly full, four models wrote their
+            replies {writeAll[0].toFixed(1)} to {writeAll[1].toFixed(1)} times as fast with it, and held up to {savedMost.toFixed(1)} GB less memory. The gain
+            is usually larger at a longer window. The{" "}
+            <Go href="/experiments/kv-cache-apps/" className={link}>
+              phone study
+            </Go>{" "}
+            has every figure. Some models lose accuracy with it, and those are listed under{" "}
+            <a href="#exceptions" className={link}>
+              exceptions
+            </a>
+            .
+          </p>
+        </div>
         <p className="mt-10 max-w-3xl text-sm leading-6 text-ink-soft">{runtimeNotes.vulkanAar}</p>
       </ProductSection>
 
@@ -326,7 +355,7 @@ export default function ExecuPackPage() {
         id="checks"
         tint
         title="Checked before it ships"
-        lede="The recipe for a CPU file, step by step. A GPU file is built from the same weights as a gated CPU build of its window. Where a published file differs from the recipe, the exceptions below say how and why. NPU files are quantized by Qualcomm's and MediaTek's own tools and checked for structure."
+        lede="The recipe for a CPU file, step by step. A GPU file is built from the same weights as a gated CPU build of its window. Where a published file differs from the recipe, the exceptions below say how and why. NPU files are quantized by Qualcomm's and MediaTek's own tools, except that execupack solves the MT6989's 4-bit weights first, and they are checked for structure."
       >
         <Steps items={pipelineSteps} />
 

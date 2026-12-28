@@ -1,6 +1,6 @@
 // What ExecuTorch v1.5.1 can export, per text-LLM family and Android accelerator,
 // for the dense ≤4B models execupack targets. Hand-written from the ExecuTorch
-// source at the v1.5.1 tag (the version the openweights and ExecuServe runtimes ship;
+// source at the v1.5.1 tag (the version execupack exports with; both apps run 1.6.0;
 // against v1.4.0 it adds only Gemma 4 E2B to Qualcomm's registry, which is multimodal);
 // each claim names the file it comes from in `sources`. What has actually been
 // published is generated separately into lib/execupack-published.ts.
@@ -154,7 +154,10 @@ export const families: Family[] = [
     sizes: "1B",
     canonical: ["google/gemma-3-1b-it"],
     support: {
-      xnnpack: { kind: "none", note: NOT_EXPORT_LLM },
+      xnnpack: {
+        kind: "patched",
+        note: "export_llm does not list Gemma 3, and its transformer lacks Gemma's norms after each sublayer, its GELU gate and its second RoPE table; execupack's own definition adds them, and the CPU files were built from it for the phone study of the 8-bit cache",
+      },
       vulkan: { kind: "none", note: NOT_EXPORT_LLM },
       qnn: { kind: "checkpoints", ids: ["google/gemma-3-1b-it"] },
       mtk: {
@@ -324,7 +327,14 @@ export const chipBackends: { key: "qnn" | "mtk" | "exynos"; name: string; source
         status: "ran",
         note: "execupack's MediaTek chip (mtk.socs). LFM2.5-1.2B at 2k runs in ExecuServe, the NPU prefilling and the CPU decoding; Qwen3-1.7B and 0.6B at 4k need more memory than a 12 GB phone gives",
       },
-      { id: "MT6989", name: "Dimensity 9300", kind: "phone", arch: "DX3", status: "exportable" },
+      {
+        id: "MT6989",
+        name: "Dimensity 9300",
+        kind: "phone",
+        arch: "DX3",
+        status: "ran",
+        note: "files with 4-bit GPTQ weights and an 8-bit KV cache run on a Galaxy Tab S10 Ultra, in ExecuTorch's runner; not yet tested in our apps",
+      },
       { id: "MT6993", name: "Dimensity 9500", kind: "phone", status: "scripts", note: "in SUPPORTED_PLATFORM_CONFIGS, not in the LLM scripts' --platform choices" },
     ],
   },
@@ -343,11 +353,11 @@ export const chipBackends: { key: "qnn" | "mtk" | "exynos"; name: string; source
 // Facts about running the published files that the tables above cannot show.
 export const runtimeNotes = {
   nextRelease:
-    "ExecuTorch 1.6.0 is at release candidate (rc1, tagged 2026-10-30). Exports stay on 1.5.1, the runtime both apps ship, until the apps move; execupack's LFM3 definition already exports and runs under 1.6.0.",
+    "Both apps moved to ExecuTorch 1.6.0 in November 2026, and 1.7.0 reached PyPI on 25 December. Exports stay on 1.5.1 for now, and later versions run them: all 20 CPU files published by November ran on 1.6.0, and 8-bit-cache files from five model families ran on 1.6.0 and 1.7.0, all on x86. 1.7.0 adds its own LFM3-1.7B export for the CPU and for Qualcomm's NPU.",
   lfm3:
-    "LFM3-1.7B's files, and its base model's (published on request; a completion model, not a chat model), are traced from execupack's own LFM3 definition, since ExecuTorch has none, and run on any ExecuTorch 1.5.1 runtime with the LLM runner's custom ops. On a Snapdragon 8 Elite Gen 5, through ExecuTorch's llama_main, the 2k file decodes at 43 tokens per second and calls tools in LFM3's format, and the 32k file reads a 5,870-token prompt and recalls a code from its first line (with a runner that prefills in chunks of 2,047 tokens; ExecuTorch's stock 1.5.1 runner fails any prompt of 2,048 tokens or more on export_llm files, an upstream bug). Neither app has an LFM3 chat template yet, so neither loads them until one is added.",
+    "LFM3-1.7B's files, and its base model's (published on request; a completion model, not a chat model), are traced from execupack's own LFM3 definition, since ExecuTorch has none, and run on ExecuTorch 1.5.1 or later with the LLM runner's custom ops. On a Snapdragon 8 Elite Gen 5, through ExecuTorch's llama_main, the 2k file decodes at 43 tokens per second and calls tools in LFM3's format, and the 32k file reads a 5,870-token prompt and recalls a code from its first line (with a runner that prefills in chunks of 2,047 tokens; ExecuTorch's stock 1.5.1 runner fails any prompt of 2,048 tokens or more on export_llm files, an upstream bug). Neither app has an LFM3 chat template yet, so neither loads them until one is added.",
   vulkanAar:
-    "Both apps now ship ExecuTorch 1.5.1 with the Vulkan delegate beside XNNPACK; ExecuServe's build adds Qualcomm's QNN and MediaTek's NeuroPilot, and offers each phone only the NPU files compiled for its own chip.",
+    "Both apps now ship ExecuTorch 1.6.0 with the Vulkan delegate beside XNNPACK; ExecuServe's build adds Qualcomm's QNN and MediaTek's NeuroPilot, and offers each phone only the NPU files compiled for its own chip.",
 };
 
 // Builds ExecuTorch can make that execupack measured and chose not to publish, by repo name.
@@ -372,7 +382,7 @@ export const pipelineSteps: { title: string; body: string }[] = [
   },
   {
     title: "Export",
-    body: "ExecuTorch builds one file per context window, from 2k to 32k tokens. A window's GPU file is built from the same solved weights as a CPU build of that window.",
+    body: "ExecuTorch builds one file per context window, from 2k to 32k tokens, with a 32-bit KV cache and again with an 8-bit one for the CPU. A window's GPU file is built from the same solved weights as a CPU build of that window.",
   },
   {
     title: "Run",
@@ -397,6 +407,14 @@ export const gateEvidence = [
 
 // Published files that differ from the recipe, and why. Each is recorded in its repo's export report.
 export const exceptions: { model: string; body: string }[] = [
+  {
+    model: "The 8-bit KV cache",
+    body: "Five models lose accuracy with it, so take their 32-bit files. On 141 prompts, against the 32-bit cache, fp32's first token is kept on 57% by Qwen3-0.6B (99%), 38% by Qwen2.5-0.5B-Instruct (60%) and 17% by LFM3-1.7B-Base (23%), and mean KL from fp32 is 1.08 for Qwen3-1.7B (0.57) and 0.47 for Qwen2.5-1.5B-Instruct (0.22). The first two also miss the gate. Each repo's card has its own figures.",
+  },
+  {
+    model: "Gemma 3 1B",
+    body: "Its CPU files miss the gate with either cache, keeping 7 of 11 decisions with the 32-bit cache and 8 of 11 with the 8-bit one. They are public because the phone study ran them.",
+  },
   {
     model: "Qwen3-0.6B",
     body: "CPU files keep fp32 linear layers and there is no GPU file, because int4 loses its tool decision at this size: a GPTQ build keeps 0 of 4 calling rows, against 4 of 4 with fp32 linears.",

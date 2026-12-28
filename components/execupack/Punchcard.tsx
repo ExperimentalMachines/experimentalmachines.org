@@ -16,7 +16,7 @@ export default function Punchcard({
   builds: number;
   models: number;
   rows: PunchRow[];
-  // One per target, with the windows that target is built at: MediaTek's has 512, the others start at 2k.
+  // One per target, and one for the CPU files with an 8-bit cache, with the windows it is built at: MediaTek's has 512, the others start at 2k.
   groups: { label: string; slots: number[] }[];
 }) {
   const widths = groups.map((g) => `${g.slots.length}fr`).join(" ");
@@ -25,7 +25,7 @@ export default function Punchcard({
       <div>
         <p className="display text-6xl font-medium leading-none tracking-[-0.03em] sm:text-7xl">{builds} builds</p>
         <p className="mt-3 max-w-md text-base leading-snug text-white/85">
-          of {models} open models: one per context window, for phone CPUs, GPUs and two NPUs.
+          of {models} open models: one per context window, for phone CPUs with either KV cache, GPUs and two NPUs.
         </p>
       </div>
       <div aria-hidden>

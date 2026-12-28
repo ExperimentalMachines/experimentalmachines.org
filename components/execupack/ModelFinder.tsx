@@ -10,7 +10,7 @@ import WindowStrip, { k, spoken } from "@/components/execupack/WindowStrip";
 export type TargetKey = "xnnpack" | "vulkan" | "qnn" | "mtk";
 
 export type FinderCell =
-  | { kind: "built"; windows: number[]; detail?: string }
+  | { kind: "built"; windows: number[]; detail?: string; chips?: { chip: string; windows: number[] }[]; cache8?: { windows: number[]; href: string } }
   // ExecuTorch can build it and nobody has yet.
   | { kind: "todo" }
   // Built, measured, and not published on purpose; the reason is in the exceptions.
@@ -26,15 +26,35 @@ export type FinderTarget = { key: TargetKey; label: string; detail: string; slot
 
 function Cell({ c, slots, version }: { c: FinderCell; slots: number[]; version: string }) {
   if (c.kind === "built") {
-    const range = c.windows.length > 1 ? `${k(c.windows[0])}–${k(c.windows.at(-1)!)}` : k(c.windows[0]);
+    const span = (w: number[]) => (w.length > 1 ? `${k(w[0])}–${k(w.at(-1)!)}` : k(w[0]));
     return (
       <>
         <WindowStrip windows={c.windows} slots={slots} />
-        <span className="sr-only">Published at {spoken(c.windows)}{c.detail ? `, ${c.detail}` : ""}</span>
-        <span aria-hidden className="mt-1.5 block text-xs leading-5 tabular-nums text-ink-soft">
-          {range}
-          {c.detail && <span className="font-medium text-ink">, {c.detail}</span>}
+        <span className="sr-only">
+          {c.chips
+            ? c.chips.map((b) => `Published for ${b.chip} at ${spoken(b.windows)}`).join(". ")
+            : `Published at ${spoken(c.windows)}${c.detail ? `, ${c.detail}` : ""}`}
         </span>
+        <span aria-hidden className="mt-1.5 block text-xs leading-5 tabular-nums text-ink-soft">
+          {c.chips ? (
+            c.chips.map((b) => (
+              <span key={b.chip} className="block">
+                {b.chip}: {span(b.windows)}
+              </span>
+            ))
+          ) : (
+            <>
+              {span(c.windows)}
+              {c.detail && <span className="font-medium text-ink">, {c.detail}</span>}
+            </>
+          )}
+        </span>
+        {c.cache8 && (
+          <a href={c.cache8.href} target="_blank" rel="noreferrer" className="block text-xs leading-5 text-blue-deep underline decoration-blue/30 underline-offset-4 hover:decoration-blue">
+            8-bit cache<span className="sr-only">, published at {spoken(c.cache8.windows)}</span>
+            {c.cache8.windows.length < c.windows.length && <span aria-hidden> ({c.cache8.windows.map(k).join(", ")})</span>}
+          </a>
+        )}
       </>
     );
   }
