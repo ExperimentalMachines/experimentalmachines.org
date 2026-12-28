@@ -409,7 +409,7 @@ export const gateEvidence = [
 export const exceptions: { model: string; body: string }[] = [
   {
     model: "The 8-bit KV cache",
-    body: "Five models lose accuracy with it, so take their 32-bit files. On 141 prompts, against the 32-bit cache, fp32's first token is kept on 57% by Qwen3-0.6B (99%), 38% by Qwen2.5-0.5B-Instruct (60%) and 17% by LFM3-1.7B-Base (23%), and mean KL from fp32 is 1.08 for Qwen3-1.7B (0.57) and 0.47 for Qwen2.5-1.5B-Instruct (0.22). The first two also miss the gate. Each repo's card has its own figures.",
+    body: "Six models lose accuracy with it, so take their 32-bit files. On 141 prompts, against the 32-bit cache, fp32's first token is kept on 57% by Qwen3-0.6B (99%), 38% by Qwen2.5-0.5B-Instruct (60%), 17% by LFM3-1.7B-Base (23%) and 72% by Llama-3.2-3B-Instruct (77%), and mean KL from fp32 is 1.08 for Qwen3-1.7B (0.57) and 0.47 for Qwen2.5-1.5B-Instruct (0.22). The first two also miss the gate. Each repo's card has its own figures.",
   },
   {
     model: "Gemma 3 1B",
